@@ -42,8 +42,11 @@ ORBBEC_WS=/home/robotic/workspaces/ros2_ws ./run_module1.sh
 
 - starts the camera + `cucumber_perception`, and the arm MoveIt stack
   (`cocoabot_moveit_config`);
-- moves the arm to the **`scanning`** pose (`joint_1..5 = 0, 62, -69, -65, 0`°)
-  and sets the gripper to **`partial_open`**;
+- brings everything up first: a `system_ready` gate publishes a **latched**
+  `/cucumber/system_ready` only once MoveIt (`/move_action`), the arm/gripper
+  controllers, `/joint_states`, the camera and perception are all live;
+- only then moves the arm to the **`scanning`** pose
+  (`joint_1..5 = 0, 62, -69, -65, 0`°) and sets the gripper to **`partial_open`**;
 - on **Ctrl-C / shutdown**, closes the gripper and returns the arm to **`rest`**.
 
 Common overrides:
@@ -69,6 +72,9 @@ COCOABOT_WS=/home/robotic/workspaces/cocoabot_ws \
 
 - `COCOABOT_WS` must contain `cocoabot_moveit_config`, `ros_robot_controller` +
   `ros_robot_controller_msgs`; `run_module1.sh` auto-detects it on laptop/robot.
+- The serial board driver starts immediately, but the servo bridge
+  (`robot_arm_controller`) is **held until the stack is READY**, so the physical
+  arm does not mirror boot-time joint states.
 - On start the arm moves to `scanning` with the gripper `partial_open`; on
   Ctrl-C it closes the gripper and returns to `rest`.
 - The servo board is on `/dev/stm32` (baud 1 000 000); the udev rule
@@ -112,6 +118,11 @@ ros2 launch cocoabot_moveit_config demo.launch.py    # RViz + MoveIt (mock hardw
 ros2 run cucumber_control arm_home --ros-args -p start_pose:=scanning
 ```
 
+Without a `system_ready` coordinator running (as above) `arm_home` falls back to
+waiting for MoveIt directly after a short grace period. In the full stack the
+run is gated on `/cucumber/system_ready` (see `system_ready`); set
+`wait_for_ready:=false` to skip the gate explicitly.
+
 ## 5. Verify
 
 ```bash
@@ -135,3 +146,19 @@ annotated frame on `/cucumber/vis_frame`, with the arm at the scanning pose.
   shows `Cannot enable. Maybe the USB cable is bad?` in `dmesg`).
 - **Arm skipped** — source `cocoabot_ws`, or use `with_arm:=false` for vision only.
 - **MoveIt/RViz stuck between runs** — `pkill -9 -f "move_group|rviz2|robot_arm_controller|arm_home"` and relaunch.
+- **Masks detected but no `/cucumber/grade_result`** — the analysis node's settle
+  gate was resetting between detections: `detection_lost_s` must be longer than
+  the real YOLO detection period (default now `0.8 s`). The node also warms skan/
+  Numba JIT + the defect model in a background thread at startup (`warm_up`), so
+  the first grade is not stalled for tens of seconds. Watch
+  `cucumber_analysis_node` for `Analysis ready` / `Analysis warm-up complete` /
+  `Grade …`.
+- **`no_grasp` flag / arm won't sort a graded cucumber** — the depth node logged
+  `No valid depth over the cucumber mask`; the 3D pick point is invalid so
+  `GradeResult.pick_xyz=0`. Check depth registration (`depth_registration:=true`)
+  and the camera/tray geometry, not grading.
+- **Arm sits still for 1–2.5 min after launch** — expected: `move_group` is slow
+  to initialise (large collision meshes + the octomap point-cloud updater). The
+  stack now waits for `/cucumber/system_ready` before moving; watch
+  `system_ready`'s log (`waiting ... missing: ...`) to see what is still coming
+  up. It flips to `SYSTEM READY` once everything is live.
