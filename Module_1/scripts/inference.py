@@ -1,12 +1,3 @@
-"""
-Module 1 orchestrator — runs the trained YOLO11s-seg model on input images,
-crops each cucumber, and runs the three quality analyses (curvature, color,
-defects) before fusing them into a final A/B/C grade.
-
-Defects analysis is stubbed until the YOLOv11-seg defects model is trained;
-the rest of the pipeline runs end-to-end today.
-"""
-
 from pathlib import Path
 import csv
 from concurrent.futures import ThreadPoolExecutor
@@ -32,7 +23,6 @@ OUTPUT_DIR = Path("../images/output")
 CONF_THRESHOLD = 0.8
 IOU_THRESHOLD = 0.7
 IMG_SIZE = 960
-BBOX_PADDING = 0.08  #
 
 CSV_FIELDS = [
     "image", "cuke_idx", "confidence", "grade", "flags",
@@ -41,19 +31,6 @@ CSV_FIELDS = [
     "defects_rots_pct", "defects_scars_pct", "defects_cat",
     "roi",
 ]
-
-def pad_xyxy(xyxy: np.ndarray, shape: tuple[int, int], frac: float) -> np.ndarray:
-    """Expand each bbox by `frac` of its side length, clamped to image shape."""
-    h, w = shape
-    x1, y1, x2, y2 = xyxy.T
-    pad_x = (x2 - x1) * frac
-    pad_y = (y2 - y1) * frac
-    x1 = np.clip(x1 - pad_x, 0, w)
-    y1 = np.clip(y1 - pad_y, 0, h)
-    x2 = np.clip(x2 + pad_x, 0, w)
-    y2 = np.clip(y2 + pad_y, 0, h)
-    return np.stack([x1, y1, x2, y2], axis=1).astype(int)
-
 
 def _round_nan(x: float, ndigits: int = 4) -> float | str:
     return round(x, ndigits) if x == x else ""  # nan -> blank for CSV
@@ -104,12 +81,10 @@ def main() -> None:
             print(f"{image_path.name}: 0 cucumber(s)")
             continue
 
-        padded_boxes = pad_xyxy(detections.xyxy, image.shape[:2], BBOX_PADDING)
-
         # Step 1: crop + save BGRA ROIs (sequential I/O)
         crops: list[tuple] = []
         for i, (xyxy, mask, conf) in enumerate(
-            zip(padded_boxes, detections.mask, detections.confidence)
+            zip(detections.xyxy, detections.mask, detections.confidence)
         ):
             crop_bgr = sv.crop_image(image=image, xyxy=xyxy)
             crop_mask = sv.crop_image(image=mask.astype(np.uint8), xyxy=xyxy)
