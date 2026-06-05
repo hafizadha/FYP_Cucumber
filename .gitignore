@@ -1,0 +1,19 @@
+# ── Tool / editor config ──────────────────────────────────────────────────────
+.vscode/
+.idea/
+.claude/
+.qodo/
+
+# ── Documentation (kept local only) ──────────────────────────────────────────
+docs/
+
+# ── Python cache ──────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# ── Runtime / generated ───────────────────────────────────────────────────────
+*.db
+*.db-journal
+Module_1/images/output/dashboard_rois/
