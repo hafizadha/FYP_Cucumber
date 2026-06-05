@@ -4,7 +4,9 @@ Viva demo dashboard — segmentation and colour analysis only.
 Run with:  streamlit run viva_demo_dashboard.py
 """
 
+import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import cv2
 import matplotlib
@@ -18,7 +20,7 @@ from ultralytics import YOLO
 
 from color_analysis import grade_cucumber, plot_color_summary
 
-WEIGHTS_PATH = Path("../runs/weights/best.pt")
+WEIGHTS_PATH = Path("../../runs/cucumber_seg/weights/best.pt")
 IMG_SIZE = 960
 CONF_THRESHOLD = 0.25
 IOU_THRESHOLD = 0.7

@@ -25,10 +25,10 @@ from defect_analysis import analyze_defects
 from grading import assign_grade
 
 
-WEIGHTS_PATH = Path("../runs/weights/best.pt")
+WEIGHTS_PATH = Path("../../runs/cucumber_seg/weights/best.pt")
 DEFECTS_WEIGHTS_PATH: Path | None = None
-SOURCE_DIR = Path("images/input_images")
-OUTPUT_DIR = Path("images/output")
+SOURCE_DIR = Path("../images/input_images")
+OUTPUT_DIR = Path("../images/output")
 CONF_THRESHOLD = 0.8
 IOU_THRESHOLD = 0.7
 IMG_SIZE = 960

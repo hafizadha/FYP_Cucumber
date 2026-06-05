@@ -21,8 +21,8 @@ from ultralytics import YOLO
 from dashboard_db import init_db, insert_inference, recent_inferences
 from pipeline_steps import Step, run_pipeline
 
-WEIGHTS_PATH = Path("../runs/weights/best.pt")
-THUMBNAIL_DIR = Path("images/output/dashboard_rois")
+WEIGHTS_PATH = Path("../../runs/cucumber_seg/weights/best.pt")
+THUMBNAIL_DIR = Path("../images/output/dashboard_rois")
 THUMBNAIL_DIR.mkdir(parents=True, exist_ok=True)
 
 STAGE_LABELS = {

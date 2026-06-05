@@ -6,8 +6,11 @@ each result as soon as it's available. Restricts to images containing
 exactly one cucumber.
 """
 
+import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Iterator, Optional
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import cv2
 import matplotlib.pyplot as plt

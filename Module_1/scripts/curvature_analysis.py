@@ -114,7 +114,6 @@ def plot_step_by_step(metrics: CucumberMetrics, save_path: Path | None = None) -
 
     # Panel 3: Skeletonization Graph
     axes[2].imshow(metrics.mask, cmap="gray", alpha=0.3)
-    # Plot all branches in blue, then overlay the main path in red
     skel_y, skel_x = np.where(metrics.full_skeleton)
     axes[2].scatter(skel_x, skel_y, c="blue", s=2, label="Discarded Branches")
     axes[2].plot(metrics.path[:, 1], metrics.path[:, 0], "r-", linewidth=2, label="Topological Path")

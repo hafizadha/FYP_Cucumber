@@ -25,8 +25,8 @@ import supervision as sv
 from ultralytics import YOLO
 
 
-WEIGHTS_PATH = Path("../runs/weights/best.pt")
-SAVE_DIR = Path("images/output/webcam")
+WEIGHTS_PATH = Path("../../runs/cucumber_seg/weights/best.pt")
+SAVE_DIR = Path("../images/output/webcam")
 
 
 def parse_args() -> argparse.Namespace:
