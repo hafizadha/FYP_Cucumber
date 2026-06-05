@@ -1,8 +1,3 @@
-"""
-Cucumber straightness analysis via chord-based RMS deviation.
-Designed for automated grading and pick-and-place data tracking.
-"""
-
 from dataclasses import dataclass
 from pathlib import Path
 

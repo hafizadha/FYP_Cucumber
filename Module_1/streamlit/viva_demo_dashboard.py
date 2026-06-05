@@ -92,7 +92,7 @@ def run_demo(uploaded_file) -> None:
 
     model = load_model()
 
-    # --- Stage 1: Detection ---
+    # --- Cucumber Segmentation  ---
     result = model.predict(
         source=image_bgr, imgsz=IMG_SIZE, conf=CONF_THRESHOLD,
         iou=IOU_THRESHOLD, retina_masks=True, verbose=False,
@@ -136,7 +136,7 @@ def run_demo(uploaded_file) -> None:
     )
     placeholders["crop"].update(label=STAGE_LABELS["crop"], state="complete")
 
-    # --- Stage 3: Colour Analysis ---
+    # --- Color Analysis ---
     try:
         color_result = grade_cucumber(roi_bgra)
     except ValueError as e:

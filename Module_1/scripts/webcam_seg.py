@@ -1,20 +1,5 @@
-"""
-Live YOLOv11-seg inference on a laptop webcam.
 
-Loads runs/weights/best.pt and runs segmentation per frame, drawing the
-masks + boxes + confidence labels on top of the camera feed. No grading,
-no analysis — just the raw detection visualised in real time.
-
-Usage:
-    python webcam_seg.py                 # webcam 0, default settings
-    python webcam_seg.py --cam 1         # second camera
-    python webcam_seg.py --imgsz 480     # smaller input for more FPS
-
-Keys (focus the OpenCV window):
-    q  — quit
-    s  — save the current annotated frame to output/webcam/<timestamp>.jpg
-"""
-
+# Live YOLOv11-seg inference on a laptop webcam.
 import argparse
 import time
 from datetime import datetime
@@ -82,7 +67,7 @@ def main() -> None:
                     annotated = mask_annotator.annotate(scene=annotated.copy(),
                                                         detections=detections)
                 annotated = box_annotator.annotate(scene=annotated, detections=detections)
-                labels = [f"cuke {c:.2f}" for c in detections.confidence]
+                labels = [f"cucumber {c:.2f}" for c in detections.confidence]
                 annotated = label_annotator.annotate(
                     scene=annotated, detections=detections, labels=labels,
                 )

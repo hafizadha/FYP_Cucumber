@@ -1,8 +1,7 @@
 """
 Color analysis: assign an A/B/C colour grade from HSV pixel fractions.
 
-════════════════════════════════════════════════════════════════════════
-THREE-ZONE CLASSIFICATION  (per-pixel, mutually exclusive)
+THREE-ZONE CLASSIFICATION  (not yet calibrated)
 
   Glare   — S ≤ 40 AND V ≥ 150
               Specular highlight; hue is numerically undefined here.
