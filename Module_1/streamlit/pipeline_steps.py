@@ -18,9 +18,7 @@ import numpy as np
 import supervision as sv
 from ultralytics import YOLO
 
-from color_analysis import grade_cucumber, plot_color_summary
 from curvature_analysis import analyze_mask, plot_curvature_summary
-from defect_analysis import analyze_defects
 from grading import assign_grade
 
 
@@ -57,7 +55,6 @@ def run_pipeline(
     image_bgr: np.ndarray,
     *,
     model: YOLO,
-    defects_model: Optional[YOLO] = None,
 ) -> Iterator[Step]:
     """Yield one Step per pipeline stage.
 
@@ -130,42 +127,11 @@ def run_pipeline(
         )
         curv_cat = "UNKNOWN"
 
-    # --- Stage 4: color ---
-    # grade_cucumber raises ValueError if glare is too high — stop the pipeline.
-    try:
-        color_grade = grade_cucumber(roi_bgra)
-    except ValueError as e:
-        yield Step(
-            name="color", status="error", message=str(e), data={},
-        )
-        return
+    # --- Stage 4: color (stub) ---
+    color_grade = {"grade": "UNKNOWN", "green_pct": 0.0, "yellow_pct": 0.0, "unreliable_pct": 0.0}
 
-    color_fig = plot_color_summary(roi_bgra, color_grade)
-    yield Step(
-        name="color",
-        status="done",
-        data={
-            "grade":          color_grade["grade"],
-            "green_pct":      color_grade["green_pct"],
-            "yellow_pct":     color_grade["yellow_pct"],
-            "unreliable_pct": color_grade["unreliable_pct"],
-        },
-        figure=color_fig,
-    )
-
-    # --- Stage 5: defects ---
-    defects = analyze_defects(roi_bgra, model=defects_model)
-    msg = None if defects.get("model_loaded") else "Defects model not trained — stub result."
-    yield Step(
-        name="defects",
-        status="done",
-        data={
-            "category": defects["category"],
-            "rots_pct": defects["rots_pct"],
-            "scars_pct": defects["scars_pct"],
-        },
-        message=msg,
-    )
+    # --- Stage 5: defects (stub) ---
+    defects = {"category": "UNKNOWN", "rots_pct": 0.0, "scars_pct": 0.0}
 
     # --- Stage 6: grade ---
     grade, flags = assign_grade(
@@ -175,17 +141,10 @@ def run_pipeline(
         name="grade",
         status="done",
         data={
-            "grade":            grade,
-            "flags":            flags,
-            "confidence":       conf,
-            "curvature_cat":    curv_cat,
-            "color_grade":      color_grade["grade"],
-            "defects_cat":      defects["category"],
-            "curvature_ratio":  float(curv["ratio"]) if curv is not None else None,
-            "green_pct":      color_grade["green_pct"],
-            "yellow_pct":     color_grade["yellow_pct"],
-            "unreliable_pct": color_grade["unreliable_pct"],
-            "defects_rots_pct": defects["rots_pct"],
-            "defects_scars_pct": defects["scars_pct"],
+            "grade":           grade,
+            "flags":           flags,
+            "confidence":      conf,
+            "curvature_cat":   curv_cat,
+            "curvature_ratio": float(curv["ratio"]) if curv is not None else None,
         },
     )

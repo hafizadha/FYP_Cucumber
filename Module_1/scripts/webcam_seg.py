@@ -1,4 +1,3 @@
-
 # Live YOLOv11-seg inference on a laptop webcam.
 import argparse
 import time
@@ -9,21 +8,29 @@ import cv2
 import supervision as sv
 from ultralytics import YOLO
 
-
-WEIGHTS_PATH = Path("../../runs/cucumber_seg/weights/best.pt")
+WEIGHTS_PATH = Path("../../model_weights/cucumber_seg/weights/best.pt")
 SAVE_DIR = Path("../images/output/webcam")
 
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Live YOLOv11-seg on webcam")
     p.add_argument("--cam", type=int, default=0, help="OpenCV camera index (default 0)")
-    p.add_argument("--imgsz", type=int, default=960,
-                   help="YOLO inference size; smaller = faster, less accurate (default 640)")
-    p.add_argument("--conf", type=float, default=0.8,
-                   help="Confidence threshold (default 0.5)")
+    p.add_argument(
+        "--imgsz",
+        type=int,
+        default=960,
+        help="YOLO inference size; smaller = faster, less accurate (default 640)",
+    )
+    p.add_argument(
+        "--conf", type=float, default=0.8, help="Confidence threshold (default 0.5)"
+    )
     p.add_argument("--iou", type=float, default=0.7, help="NMS IoU (default 0.7)")
-    p.add_argument("--weights", type=Path, default=WEIGHTS_PATH,
-                   help=f"Path to YOLO weights (default {WEIGHTS_PATH})")
+    p.add_argument(
+        "--weights",
+        type=Path,
+        default=WEIGHTS_PATH,
+        help=f"Path to YOLO weights (default {WEIGHTS_PATH})",
+    )
     return p.parse_args()
 
 
@@ -56,20 +63,29 @@ def main() -> None:
                 break
 
             result = model.predict(
-                source=frame, imgsz=args.imgsz, conf=args.conf,
-                iou=args.iou, retina_masks=True, verbose=False,
+                source=frame,
+                imgsz=args.imgsz,
+                conf=args.conf,
+                iou=args.iou,
+                retina_masks=True,
+                verbose=False,
             )[0]
             detections = sv.Detections.from_ultralytics(result)
 
             annotated = frame
             if len(detections) > 0:
                 if detections.mask is not None:
-                    annotated = mask_annotator.annotate(scene=annotated.copy(),
-                                                        detections=detections)
-                annotated = box_annotator.annotate(scene=annotated, detections=detections)
+                    annotated = mask_annotator.annotate(
+                        scene=annotated.copy(), detections=detections
+                    )
+                annotated = box_annotator.annotate(
+                    scene=annotated, detections=detections
+                )
                 labels = [f"cucumber {c:.2f}" for c in detections.confidence]
                 annotated = label_annotator.annotate(
-                    scene=annotated, detections=detections, labels=labels,
+                    scene=annotated,
+                    detections=detections,
+                    labels=labels,
                 )
 
             # FPS smoothing
@@ -78,9 +94,16 @@ def main() -> None:
             last_t = now
             inst_fps = 1.0 / dt if dt > 0 else 0.0
             fps = 0.9 * fps + 0.1 * inst_fps  # EMA
-            cv2.putText(annotated, f"{fps:5.1f} FPS  {len(detections)} det",
-                        (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
-                        (0, 255, 0), 2, cv2.LINE_AA)
+            cv2.putText(
+                annotated,
+                f"{fps:5.1f} FPS  {len(detections)} det",
+                (10, 28),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.8,
+                (0, 255, 0),
+                2,
+                cv2.LINE_AA,
+            )
 
             cv2.imshow(win, annotated)
 

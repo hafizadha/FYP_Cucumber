@@ -3,7 +3,7 @@ import csv
 from concurrent.futures import ThreadPoolExecutor
 
 import matplotlib
-matplotlib.use("Agg")  # non-interactive backend; must precede pyplot import
+matplotlib.use("Agg") 
 
 import cv2
 import numpy as np
@@ -11,13 +11,10 @@ import supervision as sv
 from ultralytics import YOLO
 
 from curvature_analysis import analyze_mask, plot_step_by_step
-from color_analysis import grade_cucumber, plot_color_step_by_step
-from defect_analysis import analyze_defects
 from grading import assign_grade
 
 
-WEIGHTS_PATH = Path("../../runs/cucumber_seg/weights/best.pt")
-DEFECTS_WEIGHTS_PATH: Path | None = None
+WEIGHTS_PATH = Path("../../model_weights/cucumber_seg/weights/best.pt")
 SOURCE_DIR = Path("../images/input_images")
 OUTPUT_DIR = Path("../images/output")
 CONF_THRESHOLD = 0.8
@@ -27,13 +24,8 @@ IMG_SIZE = 960
 CSV_FIELDS = [
     "image", "cuke_idx", "confidence", "grade", "flags",
     "curvature_ratio", "curvature_cat",
-    "color_unreliable_pct", "color_grade",
-    "defects_rots_pct", "defects_scars_pct", "defects_cat",
     "roi",
 ]
-
-def _round_nan(x: float, ndigits: int = 4) -> float | str:
-    return round(x, ndigits) if x == x else ""  # nan -> blank for CSV
 
 
 def main() -> None:
@@ -43,14 +35,11 @@ def main() -> None:
     rois_dir = OUTPUT_DIR / "rois"
     vis_dir = OUTPUT_DIR / "vis"
     curv_dir = OUTPUT_DIR / "curvature"
-    color_dir = OUTPUT_DIR / "color"
     rois_dir.mkdir(parents=True, exist_ok=True)
     vis_dir.mkdir(parents=True, exist_ok=True)
     curv_dir.mkdir(parents=True, exist_ok=True)
-    color_dir.mkdir(parents=True, exist_ok=True)
 
     cuke_model = YOLO(str(WEIGHTS_PATH))
-    defects_model = YOLO(str(DEFECTS_WEIGHTS_PATH)) if DEFECTS_WEIGHTS_PATH else None
 
     image_paths = sorted(
         p for p in SOURCE_DIR.rglob("*")
@@ -94,19 +83,16 @@ def main() -> None:
             cv2.imwrite(str(roi_path), roi_bgra)
             crops.append((i, crop_bgr, roi_bgra, crop_mask.astype(bool), float(conf), roi_path))
 
-        # Step 2: parallel curvature + color + defects (defects currently stubbed)
+        # Step 2: curvature analysis
         def _analyze(rec: tuple) -> dict:
             idx, crop_bgr, roi_bgra, mask_bool, conf, roi_path = rec
             try:
                 curv = analyze_mask(mask_bool, roi_bgr=crop_bgr)
             except ValueError:
                 curv = None
-            color_grade_result = grade_cucumber(roi_bgra)
-            defects = analyze_defects(roi_bgra, model=defects_model)
             return {
                 "idx": idx, "crop_bgr": crop_bgr, "conf": conf, "roi_path": roi_path,
-                "curv": curv, "color_grade": color_grade_result,
-                "defects": defects,
+                "curv": curv,
             }
 
         with ThreadPoolExecutor() as executor:
@@ -116,10 +102,7 @@ def main() -> None:
         labels: list[str] = []
         for a, crop_rec in zip(analyses, crops):
             idx, conf, roi_path = a["idx"], a["conf"], a["roi_path"]
-            curv, color_grade_result, defects = (
-                a["curv"], a["color_grade"], a["defects"]
-            )
-            roi_bgra = crop_rec[2]
+            curv = a["curv"]
 
             if curv is not None:
                 curv_ratio = curv["ratio"]
@@ -129,14 +112,8 @@ def main() -> None:
             else:
                 curv_ratio, curv_cat = float("nan"), "UNKNOWN"
 
-            color_diag_path = color_dir / f"{image_path.stem}_cuke{idx:02d}_color.png"
-            plot_color_step_by_step(
-                roi_bgra, color_grade_result,
-                save_path=color_diag_path,
-            )
-
             grade, flags = assign_grade(
-                curv_cat, color_grade_result["grade"], defects["category"], conf,
+                curv_cat, "UNKNOWN", "UNKNOWN", conf,
             )
 
             labels.append(f"cuke {conf:.2f} | {grade}")
@@ -148,11 +125,6 @@ def main() -> None:
                 "flags": ";".join(flags),
                 "curvature_ratio": _round_nan(curv_ratio),
                 "curvature_cat": curv_cat,
-                "color_unreliable_pct": round(color_grade_result["unreliable_pct"], 4),
-                "color_grade":          color_grade_result["grade"],
-                "defects_rots_pct": round(defects["rots_pct"], 4),
-                "defects_scars_pct": round(defects["scars_pct"], 4),
-                "defects_cat": defects["category"],
                 "roi": roi_path.name,
             })
 
@@ -175,9 +147,11 @@ def main() -> None:
 
     print(f"\nDone. {len(summary_rows)} ROI(s) written to {rois_dir.resolve()}")
     print(f"Summary: {csv_path.resolve()}")
-    if defects_model is None:
-        print("Note: defects analysis is STUBBED — train the defects model and set "
-              "DEFECTS_WEIGHTS_PATH to enable it.")
+
+
+
+def _round_nan(x: float, ndigits: int = 4) -> float | str:
+    return round(x, ndigits) if x == x else ""  # nan -> blank for CSV
 
 
 if __name__ == "__main__":

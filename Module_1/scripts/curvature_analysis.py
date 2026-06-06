@@ -7,7 +7,6 @@ import numpy as np
 from skan import Skeleton
 from skimage.morphology import skeletonize
 
-
 @dataclass
 class CucumberMetrics:
     """Unified data container for both math and visualization."""
@@ -78,7 +77,6 @@ def analyze_mask(mask: np.ndarray, roi_bgr: np.ndarray | None = None) -> Cucumbe
         category = "SLIGHTLY CROOKED"
     else:
         category = "CROOKED"
-
 
     results = CucumberMetrics(
         category=category, ratio=ratio, rms=rms, chord=chord,

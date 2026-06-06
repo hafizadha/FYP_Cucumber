@@ -17,3 +17,6 @@ __pycache__/
 *.db
 *.db-journal
 Module_1/images/output/dashboard_rois/
+
+# ── Staging / work-in-progress ────────────────────────────────────────────────
+Module_1/tests/
