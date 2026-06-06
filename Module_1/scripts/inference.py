@@ -14,9 +14,10 @@ from curvature_analysis import analyze_mask, plot_step_by_step
 from grading import assign_grade
 
 
-WEIGHTS_PATH = Path("../../model_weights/cucumber_seg/weights/best.pt")
-SOURCE_DIR = Path("../images/input_images")
-OUTPUT_DIR = Path("../images/output")
+_ROOT = Path(__file__).resolve().parents[2]
+WEIGHTS_PATH = _ROOT / "model_weights/cucumber_seg/weights/best.pt"
+SOURCE_DIR = _ROOT / "Module_1/images/input_images"
+OUTPUT_DIR = _ROOT / "Module_1/images/output"
 CONF_THRESHOLD = 0.8
 IOU_THRESHOLD = 0.7
 IMG_SIZE = 960
