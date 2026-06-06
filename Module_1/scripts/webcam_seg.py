@@ -8,7 +8,7 @@ import cv2
 import supervision as sv
 from ultralytics import YOLO
 
-WEIGHTS_PATH = Path("../../model_weights/cucumber_seg/weights/best.pt")
+WEIGHTS_PATH = Path(__file__).resolve().parents[2] / "model_weights/cucumber_seg/weights/best.pt"
 SAVE_DIR = Path("../images/output/webcam")
 
 

@@ -83,29 +83,32 @@ If the food standard is updated from 10 mm/10 cm to 8 mm/10 cm tolerance, I upda
 
 ---
 
-### Q2b. "Why YOLOv11-seg for defect segmentation? Couldn't a classifier like ResNet or a CNN with GAP (like Sajad's) work?"
+### Q2b. "Why YOLOv11-obb for defect detection? Couldn't a classifier like ResNet or a CNN with GAP (like Sajad's) work?"
 
-**Short answer:** Because I need to know **how much** of the cucumber is defective, not just whether a defect exists. That requires segmentation, not classification.
+**Short answer:** Because a classifier outputs only a label per image — it cannot tell me *where* a defect is, how long it is, or whether it is a rot or a scar. OBB detection gives me defect location, dimensions, and class — the three things UN/ECE FFV-26 actually specifies as tolerance criteria.
 
 **The reasoning**
 
-- A classifier outputs a label per image: "has defect" or "no defect". It cannot tell me *5 % surface affected* vs *50 % surface affected*.
-- The food standard (UN/ECE FFV-26) defines defect tolerance as a **surface percentage** — Class II allows minor defects covering ≤ 1/3 of surface, Class III allows up to ≤ 1/5. Without an area measurement, I cannot apply the standard.
-- Sajad (2024) used a CNN-with-GAP classifier and got 86 % precision, but he only outputs *"defective / curved / sound"*. He cannot say what fraction is defective. My methodology can.
-- Segmentation also lets me **separate rot from scars** spatially. Two distinct defects on one cucumber are counted separately, with the food-safety-critical rot weighted heavier than cosmetic scars.
+- A classifier outputs a label per image: "has defect" or "no defect". It cannot tell me *where* the defect is, how long the scratch is, or whether the rot is large enough to matter.
+- UN/ECE FFV-26 specifies defect tolerances in **absolute dimensions**, not surface fractions: scars are tolerated up to a maximum length in cm (Class I) or total area in cm² (Class II). Rots are a categorical rejection criterion — any rot present disqualifies the cucumber from all classes. Neither of these requires pixel-level segmentation.
+- Sajad (2024) used a CNN-with-GAP classifier and got 86% precision, but outputs only *"defective / curved / sound"*. He cannot say "this scratch is 25 mm — within Class I tolerance" or "rot detected — categorical reject." My OBB methodology can.
+- OBB detection separates rot instances from scar instances spatially and gives each instance's dimensions. The OBB major axis gives the defect *length* in pixels — directly convertible to mm using the Astra depth camera's scale. This is the measurement the standard specifies.
+
+**Why OBB over normal bbox?**
+Cucumbers lie at arbitrary angles on a tray. Their defects (scratches, scars) are also elongated and angled. For a scratch at 45° to the image axes, a standard axis-aligned box overestimates the scratch length by up to √2 (41% error). The OBB aligns with the defect's true orientation and gives its actual length — the measurement the standard requires. YOLOv11-obb uses the same backbone, same training framework, and same Ultralytics API as the cucumber segmentation model, requiring no additional engineering infrastructure.
 
 ---
 
-### Q2c. "Why use YOLOv11-seg for both models? Wouldn't a smaller / different architecture be better for defects since the dataset is much smaller?"
+### Q2c. "Why use YOLOv11-obb for the defect model? Why not the same architecture as the cucumber model?"
 
-**Short answer:** Using the same architecture means one toolchain, one inference engine, and consistent integration. The defect dataset is small but YOLO with transfer learning handles small data better than building a second architecture from scratch.
+**Short answer:** The cucumber model uses YOLOv11-seg because pixel masks are required for colour analysis and curvature. The defect model uses YOLOv11-obb because defect tolerances in FFV-26 are specified as dimensions (length in cm, area in cm²), not surface fractions. Different criteria — different correct tools.
 
 **The reasoning**
 
-- **Consistency at deployment:** both models run on the same Ultralytics runtime, the same ROS 2 node design, the same output format (mask + class + confidence). Adding a second framework (e.g., a separate U-Net for defects) doubles the engineering surface for no methodological gain.
-- **Transfer learning bridges the dataset-size gap.** Both models start from COCO-pretrained YOLOv11s weights — the backbone already knows edges, textures, blob shapes. Fine-tuning on 280 defect images is feasible because most of the visual feature extraction is already learned.
-- **Class-balanced sampling + heavy augmentation** further compensate for the small defect dataset.
-- **Honest fallback:** if Module 3 testing shows the defect model is underperforming, I can either (a) collect more data, or (b) switch to YOLOv11n (smaller, less prone to overfit on tiny datasets). The methodology stays the same; only the variant changes.
+- **Criterion-specific measurement alignment:** colour tolerances in FFV-26 are surface fractions → segmentation gives pixel counts for fraction computation ✓. Defect tolerances in FFV-26 are absolute dimensions (scar length in cm, scar area in cm², rot presence/absence) → OBB gives major axis length → converted to mm via depth camera ✓.
+- **Consistency in toolchain:** both models run on the same Ultralytics framework (YOLOv11-seg and YOLOv11-obb share the same backbone and training API). The ROS 2 node structure is identical — only the output format changes from `mask` to `obb`.
+- **Literature precedent — Clement (2013) establishes the measurement-unit principle:** The curvature method is a dimensional measurement (mm per 10 cm of length) that matches the standard's own language exactly — not a pixel-relative number. Defect analysis should follow the same principle: FFV-26 specifies defect tolerances in cm and cm², so the defect module must produce cm and cm² measurements. OBB provides these; pixel-percentage does not.
+- **Honest fallback:** if Module 3 testing shows the OBB defect model is underperforming, switching to YOLOv11n-obb (nano variant) reduces overfit risk. The methodology stays the same; only the variant changes.
 
 ---
 
@@ -117,33 +120,70 @@ If the food standard is updated from 10 mm/10 cm to 8 mm/10 cm tolerance, I upda
 
 - The pipeline is: **cucumber model → ROI crop → defect model runs on the ROI**. The defect model never sees the full image; it only sees the cropped cucumber.
 - If the cucumber model misses the cucumber entirely, no ROI is produced, so the defect model never runs. The system logs a "no detection" event.
-- If the cucumber mask is loose (background bleeds in), the defect model might mis-classify some background patches as defects. Mitigation: the defect-area percentage is computed against the *cucumber surface*, not the cropped image, so background contamination affects only the numerator, which is bounded by the cucumber model's accuracy floor (85 % mAP).
+- If the cucumber mask is loose (background bleeds in), the defect OBB model might fire on background texture patches near the cucumber edge. Mitigation: OBB detections outside the cucumber mask boundary are clipped — only detections whose centroid falls inside the cucumber pixel mask are accepted. This combines the spatial precision of the cucumber segmentation mask with the simpler OBB detection head for defects.
 - This stacked design is intentional: it forces the cucumber model to be the gatekeeper, which is why its NFR target (85 %) is higher than the defect model's (70 %).
 
 ---
 
-### Q2e. "Why segmentation (pixel-level masks) and not object detection (bounding boxes)? Detection is faster, simpler, and has more mature tooling."
+### Q2e. "Why segmentation for cucumbers but OBB detection for defects? That seems inconsistent."
 
-**Short answer:** Because bounding boxes cannot measure surface area, and surface area is exactly what the food standard requires. Detection tells me a defect exists; segmentation tells me **how much** of the surface it covers.
+**Short answer:** The tools are matched to what each criterion's standard actually measures. Colour analysis requires surface fractions → segmentation. Defect analysis requires absolute dimensions (length in cm, area in cm²) → OBB. Using the same tool for both would be the inconsistent choice.
 
 **The reasoning**
 
-**1. Bounding boxes contaminate every downstream measurement.**
-A bounding box around a cucumber on a tray always encloses some tray-background pixels. When I compute "% yellow surface," those background pixels get counted as part of the cucumber — corrupting the colour percentage. The pixel mask precisely separates cucumber from tray so every percentage is computed over cucumber pixels only. The same problem applies to defect area: a bounding box around a rot spot includes surrounding healthy skin — inflating the apparent defect area and causing incorrect severity scoring.
+**1. The standard uses different measurement paradigms for different criteria.**
 
-**2. Curvature analysis requires the exact pixel boundary, not a box.**
-The skeleton-chord RMS method runs `scikit-image.skeletonize()` on the binary mask. A binary mask can only be extracted from a segmentation polygon — there is no principled way to obtain it from a bounding box without re-segmenting, which reintroduces the background contamination problem.
+| Criterion | FFV-26 tolerance language | Correct measurement tool |
+|---|---|---|
+| Colour | "not more than 1/10 of the surface yellow" — surface fraction | Segmentation + pixel % ✓ |
+| Curvature | "≤ 10 mm bend per 10 cm length" — dimensionless ratio | Skeleton + RMS/chord ✓ |
+| Scars | "healed skin blemishes" — total area "not exceeding 4 cm²" — absolute area | OBB area in cm² ✓ |
+| Rots | "free from decay" — categorical rejection | Binary OBB presence detection ✓ |
 
-**3. The food standard defines defect tolerance as a surface fraction — which is a pixel-level concept.**
-UN/ECE FFV-26 specifies "Class II allows defects covering ≤ 1/3 of the surface." A bounding-box detection of a defect tells me the defect *exists* and *where*. It cannot tell me what fraction of the cucumber surface it occupies — the bounding-box area is always larger than the defect area because it includes surrounding healthy skin. Only a pixel mask allows computing `defect_pixels / cucumber_pixels`.
+**2. Cucumber segmentation is required by three downstream analyses, not just one.**
+The cucumber model uses YOLOv11-seg because the pixel mask feeds three independent modules: (i) the skeleton is extracted from the binary mask for curvature analysis; (ii) HSV percentages are computed inside the mask boundary for colour analysis; (iii) the mask is used as the denominator when computing colour fractions. Without a pixel mask, all three analyses break. For cucumbers, segmentation is not overhead — it is load-bearing infrastructure.
 
-**4. Touching cucumbers: bounding boxes collapse; masks separate.**
-When cucumbers touch on a tray, their bounding boxes overlap by up to 80 %, making it impossible to assign individual grades. Instance segmentation masks separate them at the pixel level even under heavy overlap. This is the exact reason I chose instance segmentation over semantic segmentation (U-Net) or object detection (bounding boxes): only instance segmentation gives both separation *and* precise boundaries.
+**3. For defects, the pixel mask provides the wrong measurement unit.**
+A pixel mask of a scar gives defect area in pixels. That pixel area must be divided by total cucumber pixels to give a surface fraction — but FFV-26 specifies scar tolerances in cm² (absolute area), not as a fraction of the cucumber surface. Pixel-percentage cannot be directly compared against the standard's 4 cm² threshold without assuming a known cucumber size and converting twice (pixels → fraction → cm²), introducing two sources of error. OBB area × mm²/pixel² gives cm² directly in one step via the Astra depth scale.
 
-**5. The literature made the same choice for the same reason.**
-Liu et al. (2025) chose YOLOv11-seg (segmentation) over YOLO detection for cucumber disease analysis precisely because irregular lesion shapes needed to be captured at the pixel level — a bounding box around a disease spot includes healthy tissue, inflating apparent disease severity. Paewboontra & Nimsuk (2024) likewise used YOLO-*seg* (not detect) for rose apple defect analysis because surface-fraction measurement required masks.
+**4. Touching cucumbers: segmentation is still used for cucumber detection.**
+The cucumber model remains a segmentation model — so touching cucumbers are still separated at the pixel level. The defect model runs on the per-cucumber ROI (already isolated by the cucumber mask), so defects are always analysed in a clean, single-object context. There is no touching-objects ambiguity for defects.
 
-**One-liner to memorise:** *"Detection gives a box. The food standard requires a percentage. Only segmentation gives me both — the pixel-level mask is not overhead, it is the measurement instrument."*
+**5. The literature distinguishes detection vs segmentation by measurement need, not by convention.**
+Liu et al. (2025) chose YOLO-*seg* for disease analysis because they needed pixel-level lesion boundaries. But for cucumber defects that are graded by length and area, OBB detection provides sufficient measurement fidelity. The correct question is always: "What does the standard require me to measure?" — not "What is the most sophisticated available tool?"
+
+**One-liner to memorise:** *"Segmentation for cucumbers because the mask feeds colour, curvature, and defect ROI isolation — three things. OBB for defects because FFV-26 specifies defect tolerances in cm and cm², and OBB gives exactly those dimensions after depth calibration. The tool matches what the standard measures."*
+
+---
+
+### Q2f. "You're using bounding boxes for defects. Earlier arguments defended segmentation by saying bounding boxes can't measure surface area. Aren't you contradicting yourself?"
+
+**Short answer:** No — the defence was about the *wrong criterion*. Surface fractions are required for colour analysis, and the colour module still uses segmentation. FFV-26 does not specify defect tolerances as surface fractions. The contradiction is with the original design's misapplication of colour-grading metrics to a dimension-graded criterion — the OBB switch corrects that.
+
+**The reasoning**
+
+The original defence — "detection gives a box; the food standard requires a percentage; only segmentation gives me both" — is a correct statement for **colour analysis**. UN/ECE FFV-26 §IV.A explicitly specifies colour tolerance as surface fractions ("not more than 1/10 of the surface yellow"). That is why the colour module still uses segmentation + HSV pixel counting. That argument stands, and nothing about the colour module has changed.
+
+The original defence does **not** hold for **surface defect analysis**, because FFV-26 does not specify defect tolerances as surface fractions. It specifies them as:
+- Scar/scratch: maximum individual length (cm) and maximum total area (cm²)
+- Rot: binary presence/absence — categorical rejection for all classes
+
+The original design incorrectly applied the colour-grading metric (surface fraction) to a dimension-graded criterion. That was a category error — importing the measurement paradigm from one standard clause into another where it does not apply. OBB corrects this. The self-contradiction is not in the switch; it is in the original design.
+
+Each criterion now uses the measurement instrument that **its own FFV-26 clause** requires:
+
+| Criterion | FFV-26 clause language | Measurement | Module |
+|---|---|---|---|
+| Colour | "not more than 1/10 of the surface yellow" | Surface fraction (%) | Segmentation ✓ |
+| Curvature | "≤ 10 mm bend per 10 cm length" | Dimensionless ratio (mm/mm) | Skeleton RMS ✓ |
+| Scars | "total area not exceeding 4 cm²" | Absolute area (cm²) | OBB ✓ |
+| Rots | "free from decay" | Binary presence/absence | OBB ✓ |
+
+**Supporting literature — Golzar et al. (2024):** Golzar's CNN-GAP achieves 94.14% classifying cucumbers as defective, but cannot say how long the scratch is. OBB detection produces the same classification *and* the dimensional measurement the standard requires — it is strictly more capable than Golzar's approach, not less.
+
+**Supporting literature — Mia et al. (2021):** Mia demonstrated that binary presence/absence detection achieves 93.23% for produce disease recognition. For rots — where the standard's own rule is binary ("any rot = reject") — binary OBB detection is exactly the correct operationalisation, validated by the literature at high accuracy.
+
+**One-liner to memorise:** *"Surface fractions are required for colour; the colour module stays segmentation-based. Absolute dimensions are required for defects; OBB provides those. Each module now uses the measurement unit its own clause of the standard specifies."*
 
 ---
 
@@ -522,7 +562,7 @@ This table is for self-preparation: knowing *why* each paper is in the literatur
 | Two-zone adaptive HSV gate | Nuraini et al. (2023) | Inspiration: their multi-threshold approach to handle ambiguous ripeness boundaries |
 | Transfer learning over classical ML | Mia et al. (2021) | TL (93.23%) consistently outperforms RF (89.93%) on agricultural small datasets |
 | YOLOv11 as the detection backbone | Liu et al. (2025) | YOLOv11n validated for cucumber-specific agricultural visual tasks, 93.8% mAP |
-| Segmentation over classification | Golzar et al. (2024) | CNN-GAP gives a label; cannot give a defect *area fraction* — but the standard needs area fractions |
+| OBB detection over classification for defects | Golzar et al. (2024) | CNN-GAP gives a label; cannot give defect *length or area* — but the standard needs absolute dimensions (cm, cm²) |
 | Three visual criteria in fusion | Entire LR (gap) | Every paper covers exactly one criterion — the gap is their *combination* into an auditable grade |
 | Fixed-tray, damage-free mechanism concept | Liu et al. (2024) | Fixed tray design prevented skin damage during grading at 60 pcs/min |
 | Conservative Grade C default on failure | Mia et al. (2021) | Transfer learning pipelines have failure modes; conservative defaults protect food safety |
@@ -545,7 +585,7 @@ His expertise is image processing, classical CV, and colour features. He will pr
 | W6 | "Your dataset is too small." | Transfer learning from COCO + heavy augmentation. Loss curves show no overfitting. Mia (2021) achieved 93% from 525 original images. |
 | W7 | "How robust to lighting variation?" | HSV separates colour from brightness; glare reject filters out unreliable frames; training used HSV-jitter augmentation. |
 | W8 | "Why segmentation not classification?" | Need the mask for downstream analysis — area %, centreline, defect ratios. Classification gives a label but no measurement. Golzar (2024) is the ceiling for classification — can't measure defect area fraction. |
-| W8b | "Why segmentation not detection (bounding boxes)?" | Bounding boxes contaminate colour measurements with background pixels and can't compute surface fractions. The food standard demands surface area percentages — only pixel masks deliver that. |
+| W8b | "Why segmentation for cucumbers but OBB for defects?" | Cucumber segmentation feeds colour, curvature, and defect ROI — three analyses need pixel masks. Defect OBB is correct because FFV-26 specifies defect tolerances as absolute dimensions (cm, cm²) and rot as binary presence — not surface fractions. Different criteria, different tools. |
 | W9 | "What about cucumber variety differences?" | Methodology is shape-agnostic (deviation from straight) and uses percentages (surface fractions), so it generalises across sizes. |
 | W10 | "Why YOLOv11 specifically over Mask R-CNN or DETR?" | YOLO balances speed, accuracy, and small-dataset friendliness. Mask R-CNN is slower; DETR needs much more data; U-Net is semantic-only. |
 | W11 | "Why machine vision for curvature/colour, not a CNN classifier?" | For measurement tasks, classical CV implements the standard directly. Golzar's 94% CNN classifies shape but can't say '8mm per 10cm — Class I.' My skeleton method can. |

@@ -1,14 +1,16 @@
-# NFR 3 — Defect Segmentation mAP@50 ≥ 70%
+# NFR 3 — Defect OBB Detection mAP@50 ≥ 70%
 
 ---
 
 ## What This NFR Means
 
-The YOLOv11-seg defect detection model must achieve a **mean Average Precision at IoU threshold 0.5 (mAP@50) of at least 70%** on the held-out test split, averaged across both defect classes (rots, scars).
+The YOLOv11-obb defect detection model must achieve a **mean Average Precision at IoU threshold 0.5 (mAP@50) of at least 70%** on the held-out test split, averaged across both defect classes (rots, scars).
 
-This is a **two-class segmentation task**: the model must correctly identify and segment both "rot" instances and "scar" instances on the cucumber surface.
+This is a **two-class OBB detection task**: the model must correctly localise and classify both "rot" instances and "scar" instances on the cucumber surface using oriented bounding boxes. OBB detection was chosen over segmentation because UN/ECE FFV-26 specifies defect tolerances as absolute dimensions (scar length in cm, scar area in cm², and rot as a categorical presence/absence criterion) — OBB major axis directly provides defect length after depth-camera calibration.
 
 For reference, a model that detects no defects at all (always predicts "background") achieves mAP@50 = 0% — there is no trivial baseline to beat here.
+
+**Impact of the switch on NFR achievability:** OBB detection is a strictly easier task than pixel-level segmentation — the model must localise defects to IoU ≥ 0.5 on a rotated box, not produce a pixel-accurate outline. The same mAP@50 metric is used (rotated box IoU). Switching from segmentation to OBB detection makes the 70% target *more* achievable, not less. The deeper justification is standards-driven: UN/ECE FFV-26 specifies defect tolerances in absolute dimensions (cm, cm²) not surface fractions, so OBB detection is the correct operationalisation of the criterion — the NFR target now measures whether the model achieves the dimensional accuracy the standard requires.
 
 ---
 
