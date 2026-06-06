@@ -1,0 +1,57 @@
+from pathlib import Path
+from ultralytics import YOLO
+
+DATA_YAML = Path("dataset/data.yaml")
+PROJECT_DIR = Path("model_weights/segment")
+RUN_NAME = "cucumber_yolov11_seg_run"
+
+model = YOLO("yolo11s-seg.pt")
+model.train(
+    data=str(DATA_YAML),
+    task="segment",
+    epochs=250,
+    patience=40,
+    batch=8,
+    imgsz=960,
+    device="0",
+    workers=4,
+    seed=0,
+    deterministic=True,
+    project=str(PROJECT_DIR),
+    name=RUN_NAME,
+    plots=True,
+    save=True,
+    optimizer="auto",
+    lr0=0.01,
+    lrf=0.01,
+    momentum=0.937,
+    weight_decay=0.0005,
+    warmup_epochs=3.0,
+    warmup_momentum=0.8,
+    warmup_bias_lr=0.0,
+    cos_lr=True,
+    amp=True,
+    nbs=64,
+    box=7.5,
+    cls=0.5,
+    dfl=1.5,
+    overlap_mask=False,
+    mask_ratio=2,
+    val=True,
+    iou=0.7,
+    hsv_h=0.015,
+    hsv_s=0.7,
+    hsv_v=0.4,
+    degrees=10.0,
+    scale=0.5,
+    shear=0.0,
+    perspective=0.0,
+    flipud=0.0,
+    fliplr=0.5,
+    mosaic=1.0,
+    mixup=0.15,
+    copy_paste=0.3,
+    copy_paste_mode="flip",
+    close_mosaic=20,
+    erasing=0.4,
+)
