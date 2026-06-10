@@ -20,3 +20,5 @@ Module_1/images/output/dashboard_rois/
 
 # ── Staging / work-in-progress ────────────────────────────────────────────────
 Module_1/tests/
+dump/
+Module_1/ai_training/dataset/
