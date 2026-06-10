@@ -12,7 +12,7 @@ Defense preparation for FYP 1 viva. Each file covers one methodology or NFR: how
 | [02_Transfer_Learning_YOLOv11.md](02_Transfer_Learning_YOLOv11.md) | YOLOv11-seg architecture; transfer learning; augmentation; why not Mask R-CNN |
 | [03_Curvature_Analysis.md](03_Curvature_Analysis.md) | Skeleton-and-chord RMS deviation; scale invariance; why not polynomial fitting |
 | [04_HSV_Color_Analysis.md](04_HSV_Color_Analysis.md) | Adaptive two-zone gating; why HSV over RGB and CIELAB; glare rejection |
-| [05_Defect_Segmentation.md](05_Defect_Segmentation.md) | Two-class YOLOv11-seg; weighted severity scoring; stub status defense |
+| [05_Defect_Detection.md](05_Defect_Detection.md) | YOLOv11-obb OBB detection; dimensional severity scoring; switch defense; stub status |
 | [06_Rule_Based_Grade_Fusion.md](06_Rule_Based_Grade_Fusion.md) | Veto logic; why not ML fusion; conservative failure modes |
 
 ## NFR Files
@@ -21,7 +21,7 @@ Defense preparation for FYP 1 viva. Each file covers one methodology or NFR: how
 |---|---|---|---|
 | [NFR1_Grading_Accuracy.md](NFR1_Grading_Accuracy.md) | Overall grading accuracy vs human | ≥ 80% | FYP 2 milestone |
 | [NFR2_Cucumber_Segmentation_mAP.md](NFR2_Cucumber_Segmentation_mAP.md) | Cucumber segmentation mAP@50 | ≥ 85% | **ACHIEVED: 0.953** |
-| [NFR3_Defect_Segmentation_mAP.md](NFR3_Defect_Segmentation_mAP.md) | Defect segmentation mAP@50 | ≥ 70% | FYP 2 milestone |
+| [NFR3_Defect_Detection_mAP.md](NFR3_Defect_Detection_mAP.md) | Defect OBB detection mAP@50 | ≥ 70% | FYP 2 milestone |
 | [NFR4_Cycle_Time.md](NFR4_Cycle_Time.md) | End-to-end cycle time | ≤ 15 s | FYP 2 milestone |
 
 ## Planning File

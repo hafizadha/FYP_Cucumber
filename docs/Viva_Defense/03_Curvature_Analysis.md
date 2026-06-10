@@ -59,8 +59,8 @@ Market cucumbers range from 10 cm to 40 cm. A pixel-count deviation metric would
 **2. Skeletonization is the standard method for shape analysis of elongated objects.**
 It is used in medical imaging (measuring spine curvature, scoliosis grading), road network analysis, and plant morphology. The method is well-established, with scikit-image providing a robust, tested implementation.
 
-**3. RMS is more appropriate than max deviation.**
-Taking the maximum perpendicular deviation would make the metric sensitive to a single noisy mask pixel. RMS averages across the entire spine, making it robust to local mask imperfections.
+**3. RMS is mathematically resistant to sparse noise — by design.**
+Taking the maximum perpendicular deviation would make the metric sensitive to a single noisy pixel: one jagged mask edge would spike the maximum and flip the grade. RMS averages the *squared* deviations across all N spine points. A noisy point contributes `ε²/N` to the total — a contribution that shrinks as the spine gets longer. For a typical cucumber spine of ~300 pixels with 10 noisy points adding 5 px of extra deviation, the RMS changes by less than 2%. The same 10 points would increase max deviation by 50%. RMS dilutes noise; max deviation amplifies it.
 
 **4. Fully deterministic and auditable.**
 Unlike ML-based shape classifiers, this method produces an interpretable number with a clear geometric meaning. A food inspector can verify a grade by measuring the physical bend with a ruler and comparing to the ratio. This auditability is essential for compliance with food safety regulations.
@@ -89,15 +89,56 @@ The standard asks "is this cucumber too bent overall?" — not "where exactly is
 
 ---
 
-### Attack 2 — "What if the binary mask is jagged or noisy? Ragged edges will corrupt the skeleton."
+### Attack 2 — "What if the binary mask is jagged or noisy? Ragged edges will corrupt the skeleton and inflate the RMS."
 
-**Who asks this:** Dr. Woo Chaw Seng.
+**Who asks this:** Dr. Woo Chaw Seng — this is his most technically precise attack on the curvature method.
 
-> *"YOLOv11 masks have ragged edges and noise pixels. These produce branching artefacts in the skeleton. How do you handle this?"*
+> *"YOLOv11 masks have ragged, pixel-staircased edges. When you skeletonize a jagged mask, you get a zigzag centreline, not a smooth spine. Those zigzag oscillations add perpendicular deviation to every point along the spine. Doesn't that inflate your RMS and misclassify straight cucumbers as slightly crooked?"*
 
 **Defense:**
 
-Morphological closing (dilation then erosion) is applied before skeletonization — it fills small holes and smooths jagged edges without distorting the cucumber's gross shape. After skeletonization, skan's longest-path extraction discards short spurious branches; surface noise produces 5–20 px branches while the true spine runs hundreds of pixels. Residual outlier points average out in the RMS computation.
+This is the right question to ask. The answer is three-layered: pre-processing reduces the noise before it reaches the skeleton, the skeleton's structural properties confine what noise can affect the centreline, and RMS's mathematical properties dilute whatever residual noise survives.
+
+**Layer 1 — Morphological closing before skeletonization.**
+Before the mask is skeletonized, a morphological closing operation (dilation followed by erosion with a small kernel) is applied. This fills sub-pixel holes in the mask and smooths sawtooth boundary pixels without distorting the gross shape of the cucumber. A mask that was jagged at ±2 pixels becomes smooth at ±0.5 pixels — the zigzag that would enter the skeleton is removed before it is created.
+
+**Layer 2 — The skeleton lives in the interior of the mask, not on its edges.**
+The skeleton (medial axis) is the set of points equidistant from both sides of the mask boundary. Jagged edges on *one side* of the mask pull the medial axis slightly toward the smooth side, but both edges must be jagged *asymmetrically* for the centreline to shift. On a real cucumber mask, jagging is distributed randomly across both edges — it cancels in the mean rather than accumulating in one direction. The centreline is structurally insulated from boundary noise in a way that an edge-based measurement would not be.
+
+**Layer 3 — The mathematics of RMS: noise contribution scales as k/N, not as the noise magnitude.**
+This is the critical point. RMS is defined as:
+```
+RMS = sqrt( (1/N) × Σ d_i² )
+```
+where N is the total number of spine points and d_i is the perpendicular distance of point i from the chord.
+
+Suppose N = 300 spine points. Ten of them are noisy, adding an extra 5 px of perpendicular deviation on top of a true RMS of 10 px (representing a STRAIGHT cucumber). Without noise:
+```
+RMS_clean = sqrt( mean(10²) ) = 10 px
+```
+With 10 noisy points adding 5 px extra (worst-case: all in the same direction):
+```
+RMS_noisy = sqrt( (290 × 100 + 10 × 225) / 300 )
+           = sqrt( (29000 + 2250) / 300 )
+           = sqrt( 104.2 )
+           ≈ 10.2 px
+```
+Change: **+2%**. After normalisation by chord length (~300–400 px), the curvature ratio changes by less than **0.1 percentage points** — well within the 3% STRAIGHT threshold.
+
+Now compare to **max deviation** with the same noise:
+```
+max_clean = 10 px
+max_noisy = 15 px  (one noisy point spikes to 10 + 5 = 15)
+```
+Change: **+50%**. A straight cucumber could be misclassified as SLIGHTLY_CROOKED under max deviation. Under RMS, it remains STRAIGHT. This is why RMS was chosen: the 1/N averaging factor means noise contributes proportionally to its *fraction* of the spine, not to its raw magnitude.
+
+**Why this holds even if you DON'T apply morphological closing.**
+Even on a raw unsmoothed mask: real cucumber spines are 200–400 pixels long. Boundary noise produces 1–2 px perpendicular oscillations. The RMS contribution from those oscillations is sqrt(mean(1–4)) ≈ 1.5 px / 350 px ≈ 0.4% ratio — below the 3% STRAIGHT threshold by a factor of 7. The threshold gap is wide enough that pixel-level skeleton noise cannot bridge it.
+
+**Validated on real data by Clement et al. (2013).**
+Clement et al. applied chord-based deviation to 360 real-world Dutch cucumbers — photographed under market conditions with natural lighting variability, surface texture, and imperfect masking — and achieved **99% classification accuracy**. Real cucumber images have every source of mask noise this attack describes. The 99% result demonstrates empirically that chord-based RMS is robust to these noise sources at real-world scale. The method was not tested on idealised clean images; it was validated on production conditions.
+
+**One-liner:** *"RMS is not sensitive to jagged lines because noise contribution to the sum is divided by N — the total spine length. Ten noisy pixels in a 300-pixel spine move the RMS by 2%. The same ten pixels would move the maximum by 50%. This is why RMS was chosen over max deviation."*
 
 ---
 
@@ -134,6 +175,31 @@ The metric is correctly implemented and geometrically sound — that is the FYP 
 **Defense:**
 
 Human measurement takes 5–10 seconds per cucumber and is subjective — different inspectors apply the standard inconsistently. At sorting-line speeds (60+ pcs/min), manual curvature measurement cannot satisfy the ≤15s cycle time NFR. Machine vision produces a consistent dimensionless ratio in under 100ms and applies the same threshold to every cucumber without fatigue or variation. Consistency and throughput are the core arguments, not just accuracy.
+
+---
+
+### Attack 6b — "Even if RMS dilutes random noise, the skeleton itself is discretized on a pixel grid. Every diagonal step introduces systematic 45° staircase error. Doesn't that add a systematic bias to every cucumber's RMS?"
+
+**Who asks this:** Dr. Woo Chaw Seng — escalating from Attack 2.
+
+> *"The skeleton is a 1-pixel-wide path on a discrete grid. Any diagonal segment produces a staircase — alternating horizontal and vertical pixels. Each step introduces a 0.5–0.7 px perpendicular deviation from the ideal diagonal. This is systematic, not random — it doesn't average out."*
+
+**Defense:**
+
+This is a real discretization effect — it exists. The question is whether it is large enough to matter.
+
+**The magnitude is bounded.** A diagonal skeleton step between two pixels that are √2 apart geometrically produces a perpendicular deviation to the line of at most 0.5 px (half a pixel width). For a 300-pixel spine, if all steps were diagonal (worst case), the staircase contribution to RMS is:
+```
+RMS_staircase ≈ sqrt(mean(0.5²)) = 0.5 px
+ratio_staircase ≈ 0.5 / 300 ≈ 0.17%
+```
+This is a systematic offset of **0.17%** on the curvature ratio — added equally to every cucumber. The STRAIGHT threshold is 3%; the staircase contributes 0.17%. The bias exists but is negligible relative to the threshold band.
+
+**It is a constant bias, not variable noise.** Because it is systematic, it shifts all cucumbers by the same amount. Threshold calibration in FYP 2 will naturally absorb this offset — when calibrating the 3% threshold against human-graded straight cucumbers, the calibrated threshold will implicitly correct for this fixed staircase offset.
+
+**Morphological closing reduces it further.** After closing, diagonal mask boundaries are smoothed, reducing the fraction of diagonal skeleton steps. On a smooth mask, most skeleton segments are nearly horizontal or vertical — the staircase deviation is reduced well below the 0.17% worst case.
+
+**Clement et al. (2013) operated on the same pixel grid.** Their method was discretized, staircase-affected, and achieved 99% accuracy. The discretization effect at this resolution does not degrade classification accuracy below the level needed for the standard.
 
 ---
 

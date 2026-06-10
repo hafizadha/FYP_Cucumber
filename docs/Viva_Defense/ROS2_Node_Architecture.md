@@ -273,3 +273,98 @@ ros2_ws/
 ⑤ arm_controller_node sends MoveIt 2 goal → robot picks cucumber → places in bin B
 ⑥ dashboard_node displays annotated frame + grade breakdown in real time
 ```
+
+---
+
+## Simulated Panelist Attacks & Strong Defenses
+
+---
+
+### Attack 1 — "Your robot integration is only simulated in Gazebo. What real engineering challenges do you expect when you go physical?"
+
+**Who asks this:** Dr. Narsimlu Kemsaram — simulation-to-reality gap is his primary concern.
+
+> *"Gazebo gives you perfect geometry and no noise. Real hardware fails in ways a simulator never shows. What specific problems are you anticipating?"*
+
+**Defense:**
+
+Three specific challenges are anticipated and explicitly scoped to FYP 2:
+
+**1. Hand-eye calibration.**
+The `depth_projection_node` converts pixel coordinates to robot-base-frame pick positions using a static TF2 transform from `astra_color_optical → robot_base_link`. In simulation this transform is defined exactly in the URDF. On the physical robot it must be measured empirically — standard checkerboard calibration procedure across multiple arm poses. Without this, the arm picks at systematically offset positions even when the vision is correct.
+
+**2. Gripper-cucumber contact.**
+MoveIt treats the gripper as a rigid body. Real cucumbers vary in diameter (2–4 cm), surface texture (waxy), and stiffness (soft rot cases). The gripper open/close gap must be tuned against real cucumbers — simulation cannot predict this.
+
+**3. IR depth noise on curved, waxy surfaces.**
+The Astra uses structured IR light. Curved, shiny cucumber surfaces produce specular IR reflection causing depth dropouts near the cucumber's curved edges. The `depth_projection_node` must use median pooling over a small centroid region — not a single pixel depth value — to get a stable pick height. This noise pattern does not appear in Gazebo's idealised depth simulation.
+
+Simulation validates the logic: trajectory sequences, bin positions, collision objects, and grade-to-bin routing are all verified before hardware is touched. Physical deployment builds on a verified logical foundation.
+
+---
+
+### Attack 2 — "Why ROS 2? For a two-node pipeline, this is massive overhead. A serial script with a direct command would work."
+
+**Who asks this:** Dr. Narsimlu — he has built autonomous systems and knows when middleware is overkill.
+
+> *"ROS 2 adds 0.5–2 s overhead. You have a vision node and an arm node. Why not a direct function call?"*
+
+**Defense:**
+
+**1. MoveIt 2 is not separable from ROS 2.** MoveIt 2 communicates exclusively via ROS 2 action servers and `trajectory_msgs/JointTrajectory`. There is no standalone API. Choosing MoveIt means choosing ROS 2.
+
+**2. The three analysis nodes run in parallel, not in series.** Curvature, colour, and defect nodes all subscribe to `/cucumber/detections` and process simultaneously. A serial script would execute them sequentially. The `ApproximateTimeSynchronizer` in `grade_fusion_node` collects all three results concurrently before grading — reducing analysis time from sum-of-times to max-of-times.
+
+**3. ROS Bag logging enables offline replay debugging.** Every topic is automatically recorded. I can replay a wrong-grade incident offline without the physical robot present — critical when lab hardware time is limited.
+
+The 0.5–2 s overhead is budgeted into the 15 s NFR. If it is the binding constraint after physical integration, the vision-to-arm handoff can be tightened to a direct ROS 2 service call while keeping ROS 2 for MoveIt — a targeted change, not a rewrite.
+
+---
+
+### Attack 3 — "What happens if the model fails to detect a cucumber? Does the arm try to pick empty space?"
+
+**Who asks this:** Dr. Narsimlu — he thinks about failure modes first.
+
+**Defense:**
+
+The system is safe-by-default: **no detection → no message published → arm stays at rest pose**.
+
+Three protection layers:
+
+**Layer 1 — Confidence threshold.** Detections below 0.5 confidence are discarded before `/cucumber/detections` is published. The model trained at mAP@50 = 0.953, so 0.5 conservatively filters the weak-detection tail.
+
+**Layer 2 — ROI sanity check.** The perception node validates that each detected ROI has a plausible cucumber aspect ratio (1.5–5:1) and area before passing it downstream. A shadow or tray edge would fail this.
+
+**Layer 3 — Action requires message.** `arm_controller_node` only executes on receipt of a `/cucumber/grade_result`. Nothing published = no action. Inaction is the failure mode, not erroneous movement.
+
+The `GradeResult.flags` field carries a `low_confidence` flag for detections between 0.5–0.8, allowing the dashboard to display a warning without blocking the sort.
+
+---
+
+### Attack 4 — "15 seconds per cucumber is commercially unviable. Industrial sorters process 3–5 per second."
+
+**Who asks this:** Dr. Narsimlu — industrial throughput is the most direct deployment challenge.
+
+**Defense:**
+
+Agreed — 15 s is not commercial throughput. This is an explicitly scoped proof-of-concept. The grading accuracy question and the throughput question are decoupled: this FYP answers accuracy; throughput is a hardware replacement.
+
+The 15 s budget is: ~1 s vision pipeline + 0.5–2 s ROS 2 overhead + 1–3 s MoveIt planning + 5–10 s robot execution at safe student-prototype speeds. The arm motion time is a hardware constraint — stepper motors at conservative angular velocities — not a software problem.
+
+Path to commercial throughput is known and does not require changing the vision pipeline:
+1. GPU inference → ~50 ms vision (vs ~1 s CPU)
+2. Industrial arm (UR5/FANUC) → 0.5–1 s motion (vs 5–10 s)
+3. Pipelined operation → camera grades cucumber N+1 while arm sorts N
+4. Conveyor + deflector gates → eliminates the arm pick step entirely
+
+---
+
+### Attack 5 — "Your system grades one cucumber at a time. A real tray has 5–10 cucumbers. How does it scale?"
+
+**Who asks this:** Dr. Narsimlu — real operating conditions.
+
+**Defense:**
+
+The vision pipeline already handles multiple cucumbers in a single inference pass. YOLOv11 outputs a `CucumberDetectionArray` — all instances detected in one frame. All three analysis nodes process every instance in that array in parallel. `grade_fusion_node` emits a `GradeResult` per `instance_id`.
+
+The bottleneck is the arm, not the vision. Five cucumbers on a tray are all graded in approximately one vision cycle (~1 s). The arm controller queues the grade results and sorts them sequentially — the vision pipeline is never blocked during arm execution. For a proof-of-concept, 5 × 15 s = 75 s is acceptable. The conveyor architecture (FYP 2+) eliminates sequential arm sorting entirely.

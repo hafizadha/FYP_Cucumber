@@ -1,4 +1,4 @@
-# NFR 3 — Defect OBB Detection mAP@50 ≥ 70%
+# NFR 3 — Defect Detection (YOLOv11-obb) mAP@50 ≥ 70%
 
 ---
 
@@ -59,14 +59,16 @@ Paewboontra & Nimsuk (2024) compared YOLOv5-seg and Mask R-CNN for two-class pro
 
 **Defense:**
 
-The 70% is the overall mAP averaged across both classes. For the **rot class specifically**, the grading logic applies an additional safety margin: rots are weighted 2.0× in the severity scoring. This means a rot at 5% pixel coverage triggers the same severity as a scar at 10% coverage — the system is harder to fool on rots than scars.
+The 70% is overall mAP averaged across both classes (rot and scar). For the **rot class specifically**, the grading logic provides an absolute safety guarantee beyond the model's detection accuracy: the veto rule is **binary and unconditional** — if the model detects any rot instance at all, the cucumber receives Grade C regardless of all other criteria. There is no threshold, no percentage, and no weight to cross. A missed rot is a model miss; a detected rot is an immediate reject with zero tolerance.
 
-More importantly, the **veto logic** means a false negative in defect detection only fails to assign Grade C when it should. The colour and curvature criteria are independent — a severely rotted cucumber typically also shows yellowing, meaning the colour module would catch it independently.
+This is architecturally stronger than the previous weighted-percentage approach (old design: `rot_pixels × 2.0`) which could be fooled by a small rot staying below a percentage threshold. OBB detection with binary veto means **any detected rot = Grade C**, with no pathway to Grade B or A regardless of rot size.
 
-The honest answer is: 70% is not the ideal food-safety target for defects. In a production deployment, the defect model would need a higher recall on the rot class specifically. This is addressed in FYP 2 through:
-1. **Class-weighted training loss** — penalising missed rot detections more heavily than missed scar detections.
-2. **Per-class evaluation** — reporting rot mAP and scar mAP separately, with a higher individual target for rots (e.g., 75% vs 65% for scars).
-3. **Conservative confidence threshold** — using a lower confidence threshold for rot predictions to maximise recall at the cost of some precision.
+The **veto logic also provides independent coverage**: a severely rotted cucumber typically also shows surface yellowing. A false negative in the defect module is partially backstopped by the colour module flagging the yellowing independently. These are separate, uncorrelated signals.
+
+The honest answer is: 70% overall mAP is the minimum viable target for this dataset size and task difficulty. In a production deployment, the rot class would ideally have ≥85% recall. This is addressed in FYP 2 through:
+1. **Per-class evaluation** — reporting rot mAP and scar mAP separately, with a higher individual recall target for rots (≥80%) vs scars (≥65%).
+2. **Class-weighted training loss** — penalising missed rot detections more heavily during training.
+3. **Conservative confidence threshold for rot** — lower detection threshold for the rot class to maximise recall at the cost of some precision. A false positive (healthy cucumber flagged as rotten) is economically wasteful but food-safe. A false negative is the dangerous failure mode.
 
 ---
 
@@ -155,28 +157,23 @@ This benchmark used 917 images — **3.3× larger than my ~280-image dataset**. 
 
 ---
 
-### Attack 6 — "Why mAP@50? mIoU (mean Intersection over Union) is the standard metric for segmentation."
+### Attack 6 — "Why mAP@50 for OBB detection? How is rotated-box IoU computed — and is it a harder or easier metric than standard axis-aligned IoU?"
 
-**Who asks this:** Dr. Woo Chaw Seng.
+**Who asks this:** Dr. Woo Chaw Seng — metric precision.
 
-> *"Segmentation benchmarks in the literature typically report mIoU. You report mAP@50. Are you using a non-standard metric to make your results look better?"*
+> *"Standard YOLO detection uses axis-aligned IoU. You switched to OBB which uses rotated-box IoU. Is mAP@50 still comparable across the two? Could you be inflating your results by choosing a metric that favours OBB?"*
 
 **Defense:**
 
-mIoU and mAP@50 evaluate two different things. Using the right one is not cherry-picking — it is choosing the metric that matches the task.
+mAP@50 is the same metric in both cases — the only change is the IoU computation function. For OBB detection, IoU is computed between two oriented bounding boxes using their intersection area divided by their union area, where both boxes can have arbitrary rotation angles.
 
-**mIoU is the metric for semantic segmentation.** It asks: "For each class, what fraction of ground-truth pixels did I label correctly?" It is appropriate when every pixel in an image must be assigned a class (e.g., road / car / pedestrian in autonomous driving). It has no concept of "individual objects" — it only cares about pixel labels.
+**Is rotated IoU harder or easier than axis-aligned IoU at the 0.5 threshold?**
+For objects that are NOT axis-aligned (which describes most cucumber scars lying at arbitrary angles), rotated IoU is **easier to satisfy at IoU=0.5** than axis-aligned IoU. An axis-aligned box around a 45° scar must expand to cover the scar's diagonal extent — making the predicted box much larger than the ground-truth. Even a correctly predicted scar bounding box would have low axis-aligned IoU because the predicted box and ground-truth box share only the scar's footprint but each extends to different quadrants. An OBB predicted to the correct angle produces high rotated IoU for the same detection quality. Switching from axis-aligned to OBB for elongated, angled defects makes the detection task easier — which is part of why OBB was chosen and why the 70% target remains achievable.
 
-**mAP@50 is the metric for instance segmentation.** It asks: "Did the model detect each individual object instance AND assign a mask that overlaps the ground-truth mask by ≥ 50% IoU?" It evaluates both detection precision (did I find the right objects?) and mask quality (is the mask accurate enough?).
+**Why mAP@50 over F1 score or per-class precision/recall?**
+mAP@50 integrates precision across all confidence thresholds — it evaluates the model's detector quality independent of threshold choice. F1 score is threshold-dependent (it is mAP@50 evaluated at one specific confidence). Since the rot detection threshold will be tuned in FYP 2 (lower threshold for higher rot recall), reporting mAP@50 gives a threshold-independent quality measure that remains comparable across threshold tuning runs. F1 at a single threshold would change every time the threshold is adjusted.
 
-My task is **instance segmentation**, for a specific reason: when three cucumbers touch on a tray, I need three separate masks — one per cucumber — so I can run independent curvature, colour, and defect analysis on each. A semantic segmentation model (mIoU-evaluated) can label all cucumber pixels correctly while fusing the three touching cucumbers into one blob. That blob is useless for downstream per-cucumber analysis. mAP@50 penalises this: each predicted instance must match a distinct ground-truth instance at IoU ≥ 0.5.
+**Is mAP@50 comparable to Liu et al. (2025)?**
+Liu et al. (2025) reported 93.8% mAP@50 for YOLOv11-based cucumber disease detection using standard (axis-aligned) bounding boxes. Direct numerical comparison against my OBB mAP@50 is not valid — different IoU computation, different task difficulty. The comparison is qualitative: both use the YOLO family, both use agricultural produce, and both use the same evaluation framework (Ultralytics mAP@50 from the `val()` method). The benchmark establishes that YOLOv11 is capable of high mAP on this task class; it does not set a floor I must beat.
 
-**mIoU is also misleading for sparse defect detection.** If 98% of cucumber pixels are healthy and 2% are defective, a model that always predicts "healthy" achieves mIoU ≈ 49% — deceptively high for a model that detects nothing. mAP@50 correctly scores this model at 0% Average Precision for the defect class.
-
-**The entire literature review uses mAP@50 for this task class:**
-- Liu et al. (2025): 93.8% mAP@50 for cucumber disease detection (YOLOv11-based)
-- The Ultralytics YOLOv11-seg training framework reports mAP@50 as its primary validation metric
-
-Using mIoU instead would make my results non-comparable to the literature and to the framework's own output — methodologically inconsistent, not more rigorous.
-
-**One-liner:** *"mIoU rewards correct pixel labels — it would score a model that fuses two touching cucumbers into one blob as near-perfect. mAP@50 penalises that. Instance separation is the requirement, so mAP@50 is the correct metric."*
+**One-liner:** *"Rotated IoU makes mAP@50 easier to satisfy for angled defects than axis-aligned IoU — which is part of why OBB was the correct choice. mAP@50 remains threshold-independent and comparable within the Ultralytics ecosystem."*

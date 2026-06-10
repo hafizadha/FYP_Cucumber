@@ -21,8 +21,8 @@ import streamlit as st
 from PIL import Image
 from ultralytics import YOLO
 
-from dashboard_db import init_db, insert_inference, recent_inferences
-from pipeline_steps import Step, run_pipeline
+from dump.streamlit.dashboard_db import init_db, insert_inference, recent_inferences
+from dump.streamlit.pipeline_steps import Step, run_pipeline
 
 WEIGHTS_PATH = Path(__file__).resolve().parents[2] / "model_weights/cucumber_seg/weights/best.pt"
 THUMBNAIL_DIR = Path("../images/output/dashboard_rois")

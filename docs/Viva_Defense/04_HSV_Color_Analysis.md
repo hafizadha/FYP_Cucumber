@@ -47,19 +47,28 @@ This matches the perceptual boundary between green and yellow as perceived by hu
 **Zone 3 — Green**
 All remaining valid pixels (not glare, not yellow) are classified as green.
 
-### Grade Assignment
+### A/B/C Grading Narration — Colour Criterion
 
 ```
 yellow_pct = yellow_pixels / (total_mask_pixels - glare_pixels)
-
-Grade A (Class I):  yellow_pct < 5%   AND green_pct ≥ 90%
-Grade B (Class II): 5% ≤ yellow_pct < 20%
-Grade C (Class III): yellow_pct ≥ 20%
 ```
 
-Thresholds aligned with UN/ECE FFV-26: Class III cucumber may have ≤ 1/5 surface discoloured (20%) — exceeding this → reject.
+**Grade A (ColourGrade A — Class I eligible):** `yellow_pct < 5%`
+The cucumber surface is predominantly green with minimal yellowing. This cucumber meets the Class I colour standard and places no ceiling on the final grade — if curvature and defects also pass Class I, the cucumber can achieve Grade A.
 
-> **Note:** Thresholds are theoretical placeholders derived from the standard. Empirical calibration is a FYP 2 task.
+**Grade B (ColourGrade B — Class II ceiling):** `5% ≤ yellow_pct < 20%`
+Noticeable yellowing is present but within the tolerance range for usable produce. Grade A is ruled out; Grade B is the maximum achievable regardless of curvature and defect results.
+
+**Grade C (ColourGrade C — hard veto):** `yellow_pct ≥ 20%`
+Significant yellowing indicates over-ripeness or advanced spoilage. Grade C is assigned as a hard veto — no curvature or defect result can override this.
+
+**Why 5% and 20%, not the standard's 10% and 33%?**
+UN/ECE FFV-26 specifies Class I as "≤ 1/10 (10%) yellowing" and Class II as "≤ 1/3 (33%) yellowing." The pipeline's thresholds (5% and 20%) are **more conservative** — a cucumber that the standard would permit as Class I (up to 10% yellow) is downgraded to Class II by the pipeline (Grade A threshold = 5%). This conservative bias is intentional for two reasons:
+
+1. **Food safety direction**: False rejection (calling a Grade A cucumber Grade B) is economically wasteful but food-safe. False acceptance (passing a Grade C cucumber as Grade B) is the dangerous failure mode. Conservative thresholds bias toward rejection.
+2. **FYP 2 calibration will adjust them**: These are theoretical starting points. Empirical calibration against human-graded cucumber samples in FYP 2 will move the thresholds toward the standard's 10%/33% values if the calibration data supports it.
+
+> **Note:** All grade thresholds are theoretical placeholders. Empirical calibration against human-graded samples is a FYP 2 task.
 
 ---
 
@@ -98,15 +107,34 @@ CIELAB's perceptual uniformity matters when colour distances are small. Nuraini 
 
 ---
 
-### Attack 2 — "Your four threshold parameters look arbitrary — H<20°, S≥50, etc. How were they derived?"
+### Attack 2 — "Your threshold parameters look arbitrary — H<20°, S≥50, etc. How were they derived? And your grade thresholds (5%, 20%) don't match the standard's values (10%, 33%)."
 
-**Who asks this:** Dr. Woo Chaw Seng.
+**Who asks this:** Dr. Woo Chaw Seng — this is his sharpest methodological attack.
 
-> *"You have four parameters in your yellow gate. How were these derived? Different cameras will produce completely different HSV readings."*
+> *"You have four HSV parameters and two grade percentage thresholds. None of them match the food standard's exact numbers, and none appear to have been empirically derived from data. These are guesses."*
 
-**Defense:**
+**Defense — HSV zone parameters:**
 
-The boundaries come from the OpenCV HSV gamut geometry: pure yellow is H≈15–25, pure green H≈60–80, so H=20° is the midpoint of the perceptual transition zone. Saturation thresholds separate near-achromatic glare pixels (S≤40) from faded yellows (S≥50) and pale greens misread in the border zone (S≥100). These are theoretically grounded placeholders — empirical calibration via Macbeth ColorChecker is the FYP 2 task.
+The parameters are derived from the OpenCV HSV colour gamut, not guessed:
+
+- **H < 20° (core yellow boundary):** In OpenCV HSV, pure yellow sits at H ≈ 15–25°. Setting H = 20° as the core yellow boundary places the gate at the centre of the yellow gamut range. Green sits at H ≈ 60–80°; the H = 20°/30° boundary is the geometric midpoint of the perceptual green-yellow transition zone.
+- **S ≥ 50 (core yellow saturation):** Below S = 50, a nominally "yellow" pixel is too desaturated to reliably distinguish from a faded green or a lit grey tray surface. The 50 value is the minimum saturation at which Hue is a reliable discriminator — below this, Value dominates the perceived colour.
+- **H 20–30°, S ≥ 100 (border zone):** The 20–30° hue range includes both faded yellow and lime/pale green depending on saturation. A strict S ≥ 100 requirement in this zone prevents pale greens from being classified as yellow, while still admitting genuinely desaturated yellows in the core zone.
+- **S ≤ 40 AND V ≥ 150 (glare):** Specular highlights produce near-white pixels — very low saturation and very high value. S ≤ 40 captures the achromatic range; V ≥ 150 ensures only bright pixels (highlights, not shadows) are excluded.
+
+These boundaries are geometrically grounded in the HSV gamut. They are not arbitrary, but they are **theoretically derived** — empirical calibration with a Macbeth ColorChecker chart and actual cucumber samples under the deployment lighting is a FYP 2 task. The FYP 2 plan includes measuring the HSV values of a calibration cucumber set annotated by the collaborator, and adjusting the gate boundaries to minimise misclassification on the calibration set.
+
+**Defense — grade percentage thresholds (5%, 20%) vs standard values (10%, 33%):**
+
+UN/ECE FFV-26 specifies Class I as ≤ 10% yellowing and Class II as ≤ 33% yellowing. The pipeline uses 5% and 20% — both more conservative than the standard. This is intentional, not an error:
+
+The standard's thresholds are *inspection tolerances* — the maximum yellowing an inspector should pass. Setting the pipeline's thresholds exactly at 10%/33% would mean borderline cucumbers at 9% yellow are classified Grade A. Given that:
+1. The HSV measurement has calibration uncertainty (camera white balance, lighting colour temperature)
+2. Human graders tend to err conservative on borderline cases
+
+Starting from conservative thresholds (5%/20%) means false rejections are possible but false acceptances are less likely. The thresholds will be moved toward 10%/33% during FYP 2 calibration as empirical data shows where human graders actually draw the line.
+
+**One-liner:** *"The HSV parameters are derived from gamut geometry, not guessed. The grade thresholds are conservative placeholders — stricter than the standard by design, to be calibrated toward 10%/33% in FYP 2."*
 
 ---
 

@@ -8,11 +8,31 @@ Grade fusion combines the outputs of three independent criteria modules — curv
 
 ### Input
 
-| Module | Output |
-|---|---|
-| Curvature Analysis | `CurvatureCategory`: STRAIGHT / SLIGHTLY_CROOKED / CROOKED |
-| Colour Analysis | `ColourGrade`: A / B / C |
-| Defect Analysis | `DefectCategory`: NONE / MINOR / MAJOR / SEVERE |
+| Module | Output | Values |
+|---|---|---|
+| Curvature Analysis | `CurvatureCategory` | STRAIGHT / SLIGHTLY_CROOKED / CROOKED |
+| Colour Analysis | `ColourGrade` | A / B / C |
+| Defect Detection | `DefectCategory` | NONE / MINOR / MAJOR / SEVERE |
+
+### A/B/C Grading Narration — What Each Output Means
+
+**Curvature → Grade contribution:**
+- `STRAIGHT` (ratio < 3%): Grade A eligible. Within Class I tolerance (≤10 mm/10 cm). No ceiling on final grade from this criterion.
+- `SLIGHTLY_CROOKED` (3% ≤ ratio < 15%): Grade B ceiling. Within Class II tolerance only. Grade A ruled out regardless of colour and defect results.
+- `CROOKED` (ratio ≥ 15%): Grade C hard veto. Exceeds Class II — categorical reject.
+
+**Colour → Grade contribution:**
+- `ColourGrade A` (yellow_pct < 5%): Grade A eligible. Meets Class I colour standard.
+- `ColourGrade B` (5% ≤ yellow_pct < 20%): Grade B ceiling. Meets Class II colour standard.
+- `ColourGrade C` (yellow_pct ≥ 20%): Grade C hard veto. Exceeds Class II yellowing limit.
+
+**Defect → Grade contribution (post-switch to OBB):**
+- `NONE`: No defects detected. Grade A eligible — this criterion places no ceiling on the final grade.
+- `MINOR` (max scar ≤ 30 mm AND total area ≤ 200 mm²): Grade B ceiling. Within Class I scar tolerance — cucumber is usable but not premium.
+- `MAJOR` (max scar ≤ 50 mm AND total area ≤ 400 mm²): Grade B ceiling. Within Class II scar tolerance — cucumber still passes as standard quality.
+- `SEVERE` (any rot detected OR scar > 50 mm OR area > 400 mm²): Grade C hard veto. Rot is a categorical reject (FFV-26 §II.A: "free from decay", no tolerance). Scars beyond Class II limits also reject.
+
+> **Key correction from switch:** The previous design treated `MAJOR` defects as a Grade C veto. Under the OBB switch, `MAJOR` correctly maps to Grade B ceiling — a cucumber with a 4 cm² scar is still Class II quality (Grade B), not a reject. Only `SEVERE` (rot present, or scar beyond Class II dimensions) triggers Grade C.
 
 ### Fusion Rules (Veto Logic)
 
@@ -22,10 +42,10 @@ The fusion applies three ordered rules:
 ```
 IF  curvature == CROOKED
 OR  colour_grade == C
-OR  defect_category in {MAJOR, SEVERE}
+OR  defect_category == SEVERE
 THEN grade = C
 ```
-Any single criterion at its worst level triggers a Grade C regardless of the other criteria.
+Any single criterion triggering its categorical reject level assigns Grade C regardless of other criteria.
 
 **Rule 2 — Grade A (All-Pass → Premium)**
 ```
@@ -34,13 +54,24 @@ AND colour_grade == A
 AND defect_category == NONE
 THEN grade = A
 ```
-Only awarded when all three criteria are at their best level simultaneously.
+Only awarded when all three criteria meet Class I (Grade A) standards simultaneously.
 
 **Rule 3 — Grade B (Default → Standard)**
 ```
 ELSE grade = B
 ```
-All combinations not caught by Rules 1 or 2.
+All remaining combinations — including SLIGHTLY_CROOKED, ColourGrade B, MINOR scars, and MAJOR scars — fall here.
+
+### Grade B Decomposition — What Triggers It
+
+| Scenario | Curvature | Colour | Defect | Grade |
+|---|---|---|---|---|
+| Slightly bent, otherwise perfect | SLIGHTLY_CROOKED | A | NONE | **B** |
+| Perfect shape, slightly yellow | STRAIGHT | B | NONE | **B** |
+| Perfect shape, minor scar | STRAIGHT | A | MINOR | **B** |
+| Perfect shape, Class II scar | STRAIGHT | A | MAJOR | **B** |
+| Slightly bent, minor scar | SLIGHTLY_CROOKED | B | MINOR | **B** |
+| All criteria worst non-reject | SLIGHTLY_CROOKED | B | MAJOR | **B** |
 
 ### Edge Cases
 

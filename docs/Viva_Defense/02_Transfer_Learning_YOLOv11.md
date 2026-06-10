@@ -25,10 +25,11 @@ Pipeline:
 | Base weights | COCO-pretrained YOLOv11n-seg |
 | Dataset size | ~1,400 annotated cucumber images |
 | Split | 70% train / 20% val / 10% test |
-| Input resolution | 640×640 px |
-| Epochs | Up to 100 (early stopping, patience=40) |
-| Optimiser | SGD with cosine LR decay |
-| Augmentation | Mosaic, mix-up, copy-paste, HSV jitter, rotation ±10°, random scale |
+| Input resolution | 960×960 px (higher than default 640 to preserve fine shape detail for segmentation) |
+| Epochs | 300 max (early stopped at ~250; patience=40) |
+| Optimiser | SGD with cosine LR schedule (`cos_lr=True`) |
+| Batch size | 8 (constrained by GPU memory) |
+| Augmentation | Mosaic (`close_mosaic=20`), mix-up (0.15), copy-paste (0.3), HSV jitter, rotation ±10°, scale ±50% |
 
 ### Augmentation Techniques Explained
 
