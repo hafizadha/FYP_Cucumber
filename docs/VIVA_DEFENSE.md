@@ -4,70 +4,57 @@
 **Supervisor:** Dr. Zati Hakim Azizul Hasan  
 **Panel:** Dr. Narsimlu Kemsaram · Dr. Woo Chaw Seng
 
-**Viva posture:** Methodology viva. Panel attacks *why* decisions were made. Every answer traces back to (1) the food standard UN/ECE FFV-26, (2) literature evidence, or (3) the problem statement's traceability requirement. Acknowledge gaps, own them, explain what FYP 2 resolves. Never bluff.
+**Viva posture:** Answer with "why." Every answer traces back to the food standard (UN/ECE FFV-26), a literature number, or the problem statement. Acknowledge gaps honestly, then say what FYP 2 fixes. Never bluff.
 
 ---
 
 ## PANELIST PROFILES
 
-**Dr. Woo Chaw Seng** — Image processing, colour spaces, feature extraction, GANs, ML metrics. Question pattern: "Why HSV not CIELAB?", "How were thresholds derived?", "Why not a CNN?", "Your mAP metric is too lenient." Most likely to attack: measurement methods, metric choices, threshold derivation, dataset size.
+**Dr. Woo Chaw Seng** — Image processing, colour spaces, ML metrics. Likely questions: "Why HSV not CIELAB?", "How were thresholds derived?", "Why not a CNN?", "Your mAP is too lenient."
 
-**Dr. Narsimlu Kemsaram** — Robotics, autonomous systems, real-world deployment, precision agriculture. Question pattern: "Can this actually work outside the lab?", "15 seconds is too slow.", "What happens when the robot fails?" Most likely to attack: throughput, physical deployment, ROS 2 rationale, commercial viability.
-
----
-
-## PART 1 — THE BIG QUESTIONS (Either Panelist, Usually First)
+**Dr. Narsimlu Kemsaram** — Robotics, real-world deployment. Likely questions: "Can this work outside the lab?", "15 seconds is too slow.", "What if the robot fails?"
 
 ---
 
-### Q1: "Why a machine vision pipeline? Why not just train one big CNN to output A/B/C directly?"
-
-**Short answer:** The system is a hybrid — deep learning for perception (where it is strong), classical CV for measurement and grading decisions (where it is strong). Replacing the pipeline with a single CNN would produce an unauditable black box that cannot be certified against the food standard.
-
-**Full defense:**
-
-**1. Explainability is required by the problem statement.**
-The problem statement demands 100% traceability. A monolithic CNN outputs only "A/B/C" with no explanation. My pipeline reports: "23% yellow surface, curvature ratio 0.17, scar 28 mm → Grade B." Every grade decomposes into quantitative measurements a farmer can re-check. A black-box classifier cannot provide this.
-
-**2. The food standard is itself rule-based.**
-UN/ECE FFV-26 grades cucumbers using explicit percentage rules and dimensional tolerances. Implementing those rules literally with measurement + thresholds is a faithful operationalisation of the standard. A CNN approximates the same rules — that approximation can never be certified against the standard because no one can prove which rule the network learned.
-
-**3. Data requirements — noisy labels.**
-An end-to-end A/B/C CNN needs thousands of human-graded cucumbers. Human graders only agree ~80-85% of the time. Training on noisy labels produces a noisy model. My approach side-steps this: I only use DL for visual perception (segmentation), which has clean ground truth (polygon mask = right or wrong, no inter-rater disagreement).
-
-**4. Generalisability by construction.**
-My methods generalise by design: yellow_pct works on any green cucumber regardless of variety; RMS/chord works on any elongated shape regardless of size. A CNN that overfits to one variety's appearance gives no such guarantee.
-
-**5. Maintainability.**
-If the food standard changes, I change one threshold. A CNN requires full retraining with new labels. The pipeline keeps grading control in the domain expert's hands.
-
-**The deeper point:** I use YOLO (deep learning) for perception because that is what DL is good at. I use classical CV for measurement and decisions because that is what classical CV is good at. Every paper in my literature review solves a perception problem; not one solves the grading problem. That gap is what this work fills.
-
-**One-liner:** *"I use deep learning where it is strong — perception — and classical CV where it is strong — measurement and standards-compliant decisions. Every reviewed paper solves perception; none solves grading. That is the gap."*
+## PART 1 — THE BIG QUESTIONS
 
 ---
 
-### Q2: "Why rule-based grade fusion? A trained classifier (logistic regression, random forest) would be more flexible."
+### Q: "Why a machine vision pipeline? Why not just train one big CNN to output A/B/C directly?"
 
-**Short answer:** The grading criteria are legally defined by an international food standard, not learned from data. A trained fusion classifier might violate the standard in unpredictable ways. Rules guarantee compliance; a learned classifier approximates it.
+*"The main reason is traceability. My problem statement requires 100% traceability — every grade needs to be explainable. My pipeline can tell you: 23% of the surface is yellow, the curvature ratio is 0.17, and there's a 28 mm scar — therefore Grade B. A CNN just says Grade B. There's no way to verify that or trace it back to the standard.*
 
-**Full defense:**
+*The second reason is that the food standard itself, UN/ECE FFV-26, is rule-based — it specifies exact percentages and dimensions. So implementing those rules directly is actually the most faithful representation of the standard.*
 
-A trained fusion classifier requires labelled cucumbers with ground-truth A/B/C grades plus all three criteria measurements. Two problems: (1) I do not yet have this dataset — that is a FYP 2 task. (2) The grading rules are fixed by the standard. A logistic regression might learn that a slightly crooked cucumber with no defects can be Grade A — the standard explicitly prohibits this. Rules are the only approach that guarantees standard compliance.
-
-Golzar et al. (2024) illustrate the limitation precisely: CNN-GAP achieved 94.14% on "sound / curved / defective" — three broad labels. A "curved" label says nothing about *how curved*, assigns no standards-compliant grade, and cannot combine with colour and defect data. Classification accuracy on a single criterion is not grading capability across multiple criteria. Rule-based fusion is not a failure of ambition — it is the only approach that integrates multiple criteria while remaining standard-compliant.
-
-When FYP 2 delivers empirically calibrated thresholds and human-graded data, a data-driven fusion layer becomes more defensible. For now, rules are correct.
+*And there's another long-term benefit: my pipeline automatically generates labelled data. Every cucumber that passes through gets a measurement record — curvature ratio, yellow percentage, defect size, and a final grade. After processing enough cucumbers, that data can be used to train an ML model later. So the rule-based system actually sets up the machine learning upgrade — you can't get there without the measurements first."*
 
 ---
 
-### Q3: "Why Waterfall methodology? Agile would let you adapt as you discover problems."
+### Q: "Why rule-based grade fusion? A trained classifier would be more flexible."
 
-**Short answer:** Each phase has a hard dependency on the previous one. The model cannot be trained before the dataset is annotated. The grading pipeline cannot be built before the model is validated. This sequential dependency structure is exactly what Waterfall is designed for.
+*"Two reasons. First, I don't have the labelled dataset yet — a trained fusion model needs cucumbers labelled with grades and all three measurements together. That's a FYP 2 task.*
 
-**Full defense:**
+*Second, and more importantly, the grading rules are defined by an international standard. A trained model might learn something like 'a slightly crooked cucumber with no defects can still be Grade A' — but the standard explicitly says no. Rules are the only approach that guarantees I'm following the standard exactly. Once FYP 2 has real graded data, adding a data-driven layer becomes more defensible. But right now, rules are the correct choice."*
 
-The dependency chain is strict: collect data → annotate → train model → validate → build analysis modules on validated masks → integrate robot → test. At no point is there a sprint boundary where I could develop grading logic before having a working segmentation model. Agile's value is in iterating on uncertain requirements — my requirements are fixed by the food standard and the stakeholder agreement. The risk is not requirements change; it is technical execution within known requirements. Waterfall structures that risk correctly.
+---
+
+### Q: "Why Waterfall methodology? Agile would let you adapt."
+
+*"The phases in my project have strict dependencies. I can't build the curvature analysis module before I have validated segmentation masks — because the module runs on those masks. I can't build the grading logic before the analysis modules are working. There's no sprint boundary where I can work on two phases in parallel.*
+
+*Also, my requirements aren't uncertain — they're fixed by FFV-26 and the stakeholder agreement. Agile is valuable when you're iterating on unclear requirements. Mine are clear, so Waterfall is the right fit."*
+
+---
+
+### Q: "You said Waterfall, but then you mentioned revisiting your modules. Isn't that a contradiction?"
+
+*"I think the distinction is between iterating within a phase versus going back across a phase boundary.*
+
+*Within a phase, I absolutely iterate — for example, while building the curvature module, I might adjust the closing kernel size or tweak the RMS calculation. That's just normal engineering refinement, and Waterfall doesn't prevent that.*
+
+*What I won't do is go back and retrain the segmentation model after the analysis modules are already built on top of it. That would cascade into everything — new masks, new curvature measurements, new integration tests. Once a phase exit gate is crossed, the cost is too high to go back. That boundary is the core of Waterfall.*
+
+*And yes, I designed based on my current requirements. If requirements change significantly, that's handled through a formal change request — not ad hoc rework mid-pipeline."*
 
 ---
 
@@ -75,51 +62,63 @@ The dependency chain is strict: collect data → annotate → train model → va
 
 ---
 
-### Q: "Why YOLOv11? It's very new. There's limited peer review. Why not Mask R-CNN?"
+### Q: "Why YOLOv11? It's very new. Why not Mask R-CNN?"
 
-**Who asks:** Dr. Woo Chaw Seng.
+*"Two reasons. First, empirical performance — it achieved mAP@50 of 0.953 on my own validation data. Proven means validated for the specific task, not just having a long publication history.*
 
-**Defense:**
+*Second, speed. Mask R-CNN operates at around 5 FPS. My cycle time requirement is 15 seconds per cucumber. YOLOv11 runs at about 200 milliseconds per image — roughly 25 times faster than Mask R-CNN. Using Mask R-CNN would actually violate my own NFR before I even start.*
 
-YOLOv11 is the latest Ultralytics release, building incrementally on the same backbone/neck/head paradigm validated through YOLOv5, v7, v8, v9 — which have extensive peer-reviewed benchmarks across COCO, VisDrone, and agricultural tasks since Jocher et al. (2020+). The v11 improvements are architectural refinements, not a new paradigm.
+*And there is peer-reviewed evidence for cucumbers specifically — Liu et al. 2025 benchmarked YOLOv11 against v3, v5, v6, v7, v8, and Faster R-CNN on cucumber disease detection, and YOLOv11 outperformed all of them."*
 
-Most importantly: I chose YOLOv11 on empirical evidence — it achieved mAP@50 = 0.953 on my validation set. "Proven" means validated for the specific use case, not "old." Liu et al. (2025) specifically benchmarked YOLOv11n against YOLOv3, v5, v6, v7-tiny, v8, and Faster R-CNN on cucumber disease detection — YOLOv11n outperformed all in the accuracy/size/speed trade-off for agricultural tasks. That is direct peer-reviewed evidence for cucumber visual analysis specifically.
+---
 
-Mask R-CNN operates at ~5 FPS. My system requires ≤15 s cycle time. A 200 ms/image YOLO inference fits this budget; a 5× slower two-stage architecture does not.
+### Q: "Why do you only use YOLO for all your AI models? Why not explore other architectures?"
+
+*"Two reasons — consistency and evidence.*
+
+*On consistency: both perception tasks use the same Ultralytics YOLO framework. That means one training pipeline, one inference framework, consistent output formats, and a single dependency in my ROS 2 codebase. If I mixed frameworks — Mask R-CNN for segmentation and EfficientDet for defect detection, for example — I'd be managing two separate training environments and two different output parsers to integrate into the pipeline. The unified framework reduces integration complexity significantly, which matters for a two-semester FYP.*
+
+*On evidence: Liu et al. 2025 specifically benchmarked YOLOv11 against seven other architectures on cucumber visual analysis and it outperformed all of them. That's direct peer-reviewed evidence for my domain, not just a general benchmark. And YOLO's speed advantage is consistently documented — sub-200ms inference per frame compared to Mask R-CNN's 200ms or more.*
+
+*There's also a practical fit: YOLO provides two specific model variants I actually need — YOLOv11-seg for instance segmentation and YOLOv11-obb for oriented bounding box detection. Both tasks are covered by the same family. If a comparative ablation study across architectures is required, that's a reasonable FYP 2 evaluation contribution."*
 
 ---
 
 ### Q: "1,400 images is too small for deep learning. Your model is probably overfitting."
 
-**Who asks:** Dr. Woo Chaw Seng.
+*"I addressed this with three things. First, transfer learning — the backbone was pretrained on COCO, so it already understands elongated objects and surface textures. I'm fine-tuning, not training from scratch, which drastically reduces the data requirement.*
 
-**Defense:**
+*Second, heavy augmentation — mosaic, mix-up, copy-paste, HSV jitter, rotation, scaling. These effectively expand the training distribution.*
 
-Three mitigations:
-
-1. **Transfer learning** dramatically reduces the data requirement. The COCO-pretrained backbone already understands elongated objects and surface textures. Fine-tuning requires far fewer samples than training from scratch.
-2. **Heavy augmentation** (mosaic, mix-up, copy-paste, HSV jitter, rotation, scale) multiplies the effective training distribution.
-3. **The validation result proves generalisation.** mAP@50 = 0.953 was measured on the held-out 10% test split. If overfitting had occurred, the validation loss would diverge from training loss — the loss curves show clean convergence with no divergence. Early stopping (patience=40) halted training when validation loss stopped improving.
+*Third, the result itself proves generalisation. The mAP of 0.953 was on a held-out test split that the model never saw. If it was overfitting, validation loss would diverge from training loss — but my loss curves show clean convergence. Early stopping at patience 40 also prevented overtraining."*
 
 ---
 
-### Q: "Why deep learning for segmentation? Cucumbers are simple green objects. Colour thresholding would work."
+### Q: "You annotated 1,400 images yourself. Single annotator means systematic bias. How do you know your labels are reliable?"
 
-**Who asks:** Dr. Narsimlu Kemsaram.
+*"That's a fair point — I was the sole annotator, so there's no inter-annotator agreement score. I'll be honest: that's a limitation. What I'd say in mitigation is that cucumber segmentation is a low-ambiguity task. The boundary between a cucumber and a controlled background is visually unambiguous — it's not like medical imaging where two radiologists can genuinely disagree on a tumour boundary. The semantic question is binary: is this pixel cucumber or not?*
 
-**Defense:**
-
-For a single cucumber, yes. The problem requires handling **multiple touching cucumbers** on a sorting tray. Classical colour thresholding cannot separate two touching green cucumbers of similar colour — it returns a merged blob. GrabCut requires a user-supplied bounding box and cannot initialise automatically. Instance segmentation is the only approach that produces individually labelled masks simultaneously regardless of how many cucumbers touch. This is architecturally necessary for independent per-cucumber analysis downstream.
+*I also did spot-check reviews of my own annotations at different sessions to check for consistency drift. The consistency of the 0.953 mAP across both the validation set and the test set suggests the labels are reliable enough for the model to generalise. A proper inter-annotator study — having a second person annotate 10 to 15% of the dataset and measuring IoU agreement — is a FYP 2 quality improvement."*
 
 ---
 
-### Q: "Why mAP@50? That's a lenient threshold. Commercial systems use mAP@50:95."
+### Q: "What was your train/validation/test split? Did you hold out a true test set, or did you tune on validation and report that as your result?"
 
-**Who asks:** Dr. Woo Chaw Seng.
+*"I used approximately a 70/20/10 split — around 980 training, 280 validation, and 140 test images. The test set was completely held out and never touched until the final evaluation. The 0.953 mAP figure comes from that held-out test set, not the validation set.*
 
-**Defense:**
+*Augmentation was applied only to training images — not validation or test — so there's no data leakage across splits. The validation set was used only for early stopping and monitoring training convergence. The fact that validation mAP also converged to about 0.94 — consistent with the test result — confirms the test result isn't a fluke."*
 
-mAP@50:95 rewards pixel-perfect boundary precision. This application does not require it — the downstream analyses (curvature skeleton, yellow pixel percentage) are summary statistics over the mask. A slightly imprecise boundary at IoU=0.5 changes the colour percentage by less than 0.1% on a 500-pixel cucumber. The relevant question is "does the mask cover the cucumber body?" — answered by mAP@50. This aligns with how agricultural computer vision papers benchmark segmentation. The mAP@50:95 figure from the Ultralytics training run is available and would be ~0.65–0.75; I am transparent about both.
+---
+
+### Q: "Why deep learning for segmentation? Colour thresholding would work on a green cucumber."
+
+*"For one cucumber in isolation, yes, thresholding would work. But the sorting tray has multiple cucumbers that may be touching each other. Colour thresholding gives you one merged blob — it can't separate two green cucumbers sitting next to each other. Instance segmentation is the only approach that gives each cucumber its own individual mask, regardless of how many are touching. And I need individual masks because each cucumber is graded independently."*
+
+---
+
+### Q: "Why mAP@50? Commercial systems use mAP@50:95."
+
+*"mAP@50:95 rewards pixel-perfect boundary precision. But my downstream analysis — colour percentage and curvature ratio — are summary statistics over the mask area. A slightly imprecise boundary changes the colour percentage by less than 0.1% on a typical cucumber. So the question I actually need to answer is: does the mask cover the cucumber body? mAP@50 answers that. I do have the mAP@50:95 figure from training — it's around 0.65 to 0.75 — and I'm transparent about both numbers."*
 
 ---
 
@@ -129,74 +128,73 @@ mAP@50:95 rewards pixel-perfect boundary precision. This application does not re
 
 ### Q: "Why RMS deviation? Menger curvature or polynomial fitting would be more rigorous."
 
-**Who asks:** Dr. Woo Chaw Seng.
+*"The food standard asks one specific question: is this cucumber bent more than 10 millimetres per 10 centimetres of length? That's a single global number, not a detailed curvature profile along the cucumber. Menger curvature and spline fitting give you a local curvature at every point along the cucumber — which is more information than the standard actually asks for.*
 
-**Defense:**
-
-The standard asks "is this cucumber too bent overall?" — not "where exactly is the bend?" Menger and spline measures produce a local curvature *profile*, not a single comparable number. RMS/chord gives one dimensionless ratio that maps directly to the standard's own language: ≤10 mm bend per 10 cm of length. Kashyap et al. (2022) compared four curvature metrics on 127 vascular geometries — RMS curvature correlated significantly with the geometric property of interest (p<0.001, R²=0.093–0.164), while the simpler tortuosity index showed p=0.86 (no correlation). This confirms RMS is the meaningful global descriptor, not an ad hoc choice.
+*RMS deviation divided by chord length gives me one dimensionless ratio that maps directly to that rule. And this isn't arbitrary — Kashyap et al. 2022 compared four curvature metrics and found RMS correlated significantly with the geometric property of interest at p less than 0.001. The simpler tortuosity index had p equal to 0.86 — no correlation at all."*
 
 ---
 
-### Q: "YOLOv11 masks have ragged edges. A jagged skeleton will inflate your RMS and misclassify straight cucumbers as crooked."
+### Q: "YOLOv11 masks have ragged edges. A jagged skeleton will inflate your RMS and misclassify straight cucumbers as crooked. What are you going to do about it?"
 
-**Who asks:** Dr. Woo Chaw Seng — his sharpest curvature attack.
+*"I've actually already addressed this in the design with three layers.*
 
-**Defense — three layers:**
+*First, morphological closing is applied to the mask before skeletonization. That's a dilation followed by erosion — it smooths the boundary so jagging of plus or minus 2 pixels becomes about plus or minus 0.5 pixels before the skeleton is computed.*
 
-**Layer 1 — Morphological closing before skeletonization.**
-A closing operation (dilation then erosion) is applied to the mask before skeletonization. This smooths sawtooth boundary pixels without distorting the cucumber's gross shape. Jagging at ±2 pixels becomes smooth at ±0.5 pixels before the skeleton is computed.
+*Second, the skeleton by definition lives in the interior of the mask — it's equidistant from both edges. Jagging that's randomly distributed on both sides tends to cancel out rather than push the skeleton in one direction.*
 
-**Layer 2 — The skeleton lives in the mask interior, not on its edges.**
-The medial axis (skeleton) is equidistant from both sides of the mask boundary. Jagged edges on *one side* shift the centreline toward the smooth side, but on a real cucumber mask, jagging is distributed randomly across both edges — it cancels in the mean rather than accumulating.
+*Third, and this is the key mathematical point: RMS divides the deviation by the full spine length. So 10 noisy points in a 300-point spine only increase RMS by about 2%. The same 10 noisy points would increase max deviation by 50%. RMS is specifically chosen because it's noise-resistant — noise is averaged out, not amplified.*
 
-**Layer 3 — The mathematics of RMS: noise contribution scales as k/N.**
-RMS = sqrt((1/N) × Σ d_i²). For N=300 spine points with 10 noisy points adding 5 px extra deviation on a true RMS of 10 px (a STRAIGHT cucumber):
-```
-RMS_noisy = sqrt((290×100 + 10×225) / 300) = sqrt(104.2) ≈ 10.2 px
-```
-Change: **+2%.** After normalisation by chord length, curvature ratio changes by less than **0.1 percentage points** — far below the 3% STRAIGHT threshold. The same 10 noisy points would increase max deviation by **+50%**. RMS dilutes noise; max deviation amplifies it. This is why RMS was chosen over max deviation.
+*And if those three layers are still not enough, there are two more options I can apply: increase the closing kernel from 3×3 to 5×5, or apply Savitzky-Golay smoothing on the spine coordinate sequence. Both are one-line parameter changes, no architectural rework needed.*
 
-**Even without closing:** pixel-level staircase oscillations contribute RMS ≈ 1.5 px / 350 px chord ≈ 0.4% ratio — below the 3% STRAIGHT threshold by a factor of 7.
-
-**Validated empirically:** Clement et al. (2013) applied chord-based deviation to 360 real-world Dutch cucumbers under market conditions (natural lighting variability, surface texture, imperfect masks) and achieved **99% classification accuracy**. Real-world mask noise did not degrade the result below 99%.
-
-**One-liner:** *"RMS is not sensitive to jagged lines because noise contribution is divided by N — the full spine length. 10 noisy pixels in a 300-pixel spine move RMS by 2%. The same 10 pixels move max deviation by 50%."*
+*This is also empirically validated — Clement et al. 2013 applied this exact method to 360 real-world cucumbers under natural lighting with imperfect masks and achieved 99% classification accuracy."*
 
 ---
 
-### Q: "Pixel discretization causes systematic staircase error in the skeleton. Doesn't that bias every cucumber's RMS?"
+### Q: "Why do you use that specific derived metric for curvature? Is it based on actual grading standards? Is it mathematically justifiable?"
 
-**Who asks:** Dr. Woo Chaw Seng — escalation of the noise attack.
+*"Yes to both — and this is actually the strongest part of the curvature design, so let me walk through it.*
 
-**Defense:**
+*Start with the standard. FFV-26 specifies curvature as: the bend of the cucumber shall not exceed 10 millimetres measured over a 10 centimetre length. That is a geometric deviation — the perpendicular distance from the body of the cucumber to a straight reference line — expressed as a ratio over a fixed length. It is not asking for calculus-based curvature. It is asking for a deflection ratio.*
 
-The staircase effect exists. Its magnitude: diagonal skeleton steps produce at most 0.5 px perpendicular deviation per step. Worst case for a 300-pixel spine: RMS_staircase ≈ 0.5 px / 300 px ≈ 0.17% ratio. It is systematic but negligible relative to the 3% STRAIGHT threshold. More importantly, it is a **constant bias** added to every cucumber — threshold calibration in FYP 2 will absorb it implicitly when calibrating against human-graded samples. Clement et al. (2013) operated on the same pixel grid and achieved 99% accuracy.
+*My metric operationalises exactly that. I take the medial axis skeleton as a proxy for the cucumber body, draw a chord from tip to tip as the straight reference line, measure the perpendicular deviation of every spine point from that chord, and compute RMS over the full length. Dividing by chord length makes it dimensionless and directly comparable to the standard's own ratio — millimetres per millimetres.*
 
----
+*On the mathematical justification: the formal definition of mathematical curvature is kappa equals the second derivative of the path divided by one plus the first derivative squared, to the power of three halves. That gives curvature at a single point — a local measure. The standard is not asking where the bend is or how sharp the bend is at a specific point. It is asking whether the overall shape deviates too much from straight across the full length. A global summary statistic — RMS — is the mathematically correct tool for a global criterion. Point curvature would answer the wrong question.*
 
-### Q: "Why not train a CNN to classify straight / slightly crooked / crooked? Golzar achieved 94%."
+*RMS specifically, rather than mean or maximum deviation: RMS is the standard measure for deviation from a reference in signal processing and geometry. It weights larger deviations more heavily than small ones because of the squaring — which is appropriate here, since a large concentrated bend is worse than many small distributed wiggles of the same mean. Maximum deviation amplifies noise as shown earlier. Mean deviation is insensitive to the shape of the distribution. RMS is the balanced choice.*
 
-**Who asks:** Dr. Woo Chaw Seng.
-
-**Defense:**
-
-Golzar's CNN outputs a label. The food standard specifies a *measurement*: "≤10 mm bend per 10 cm." My skeleton method outputs a dimensionless ratio (RMS/chord) that is a direct, auditable operationalisation of that geometric tolerance. Three reasons classical CV is the correct tool:
-
-1. **Auditability.** An inspector can verify the grade by measuring bend with a ruler and dividing by length. A CNN's boundary cannot be externally verified.
-2. **No neural approximator needed for large feature separation.** STRAIGHT/SLIGHTLY_CROOKED/CROOKED correspond to 0–3%, 3–15%, 15%+ RMS — wide, well-separated bands. A CNN would learn to approximate the same geometric boundary my formula computes exactly.
-3. **Kashyap et al. (2022) validates the metric.** RMS curvature correlates significantly with the geometric property (p<0.001); the simpler tortuosity index (CNN-equivalent) showed no correlation (p=0.86). The geometric computation is meaningful independently of training data.
-
-**One-liner:** *"Golzar's CNN says 'slightly curved.' My skeleton says '7.3 mm per 10 cm — Class I.' The food standard asks for the second answer."*
+*Kashyap et al. 2022 provides independent validation — they tested four curvature metrics on real geometries and RMS showed significant correlation at p less than 0.001. That confirms it is not just geometrically motivated but empirically validated."*
 
 ---
 
-### Q: "Your thresholds are theoretical placeholders. Your grades are educated guesses."
+### Q: "Pixel discretization causes staircase error in the skeleton. Doesn't that bias every cucumber's RMS?"
 
-**Who asks:** Either panelist.
+*"Yes, the staircase effect is real. But the magnitude is very small — worst case for a 300-pixel spine, it contributes about 0.17% to the curvature ratio. My STRAIGHT threshold is 3%, so the staircase noise is about 18 times smaller than the threshold. It's also a constant bias — it affects every cucumber equally. So when FYP 2 calibrates the thresholds against human-graded samples, this bias gets absorbed automatically. Clement et al. operated on the same pixel grid and still achieved 99% accuracy."*
 
-**Defense:**
+---
 
-The metric implementation is geometrically correct — that is the FYP 1 deliverable. The thresholds are derived from the standard's tolerances (≤10 mm/10 cm ≈ 3% ratio for a uniformly bent cucumber); empirical calibration against human-graded samples is the FYP 2 milestone. FYP 1 proves the pipeline architecture works end-to-end. FYP 2 validates the numbers. These are two separate, planned deliverables.
+### Q: "FFV-26 says ≤10mm bend per 10cm — that's 10%. Why is your STRAIGHT threshold only 3%? Where does 3% come from?"
+
+*"This is an important distinction. The standard specifies maximum deviation — the highest point of the bend. My metric is RMS deviation, which is mathematically smaller than maximum deviation for the same shape.*
+
+*For a uniformly bent parabolic curve, RMS is roughly 73% of the maximum deviation. So the standard's 10% maximum deviation limit converts to approximately 7% RMS. My STRAIGHT threshold of 3% is more conservative than that equivalent — it's a deliberate starting point, not a derived exact value. The intent is to make sure no cucumber that the standard would classify as too curved slips through as Grade A while we're still in the proof-of-concept stage.*
+
+*The 15% CROOKED threshold is where Grade C starts — it's roughly double the standard's Class I limit, which is appropriate for a Grade C hard reject. These are placeholder values. FYP 2 will calibrate them against human-graded samples, and the numbers will shift to match the standard's actual perceptual boundaries. But the current direction is conservative — stricter than the standard for Grade A, which is the food-safe direction."*
+
+---
+
+### Q: "What if the cucumber isn't lying flat on the tray? A tilted cucumber would project a false curve in 2D."
+
+*"That's a real concern. The curvature analysis assumes the cucumber is lying approximately flat — it measures the 2D skeleton in the image plane. A cucumber propped up at an angle would appear shorter and potentially show curvature in the 2D projection even if it's straight in 3D.*
+
+*In practice, the tray surface physically constrains cucumbers to lie mostly flat under their own weight — a cucumber doesn't easily balance on its end. But for edge cases, a depth channel check is a FYP 2 mitigation: the Astra camera provides depth data, so I can verify that the cucumber's depth profile is within a flatness tolerance before running curvature analysis. Any tilted specimen would be flagged and re-positioned rather than graded on a bad projection."*
+
+---
+
+### Q: "Why not train a CNN to classify straight / slightly crooked / crooked?"
+
+*"Same fundamental issue as before — the standard specifies a measurement, not a label. FFV-26 says less than or equal to 10 millimetres bend per 10 centimetres. My skeleton method outputs exactly that ratio. A CNN tells me 'slightly curved' — there's no way to go from that label to centimetres.*
+
+*Also, the three classes are already very well-separated: STRAIGHT is 0 to 3%, SLIGHTLY CROOKED is 3 to 15%, CROOKED is 15% and above. Those are wide bands with clear boundaries. A CNN would just learn to approximate the same geometric threshold my formula computes exactly — so why add the complexity and data requirement?"*
 
 ---
 
@@ -206,57 +204,59 @@ The metric implementation is geometrically correct — that is the FYP 1 deliver
 
 ### Q: "Why HSV? CIELAB is the international standard for food colour measurement."
 
-**Who asks:** Dr. Woo Chaw Seng.
+*"CIELAB is designed for situations where colour differences are very small and you need perceptual uniformity to resolve them. Nuraini et al. 2023 needed CIELAB combined with HSV because adjacent tomato ripeness stages are only 10 to 20 degrees apart in hue — very subtle differences.*
 
-**Defense:**
+*My task is simpler. Green sits at roughly H 90 to 130 degrees, and yellow at H 15 to 30 degrees — that's about 70 degrees of separation. HSV alone is more than sufficient to discriminate those two colours.*
 
-CIELAB's perceptual uniformity matters when colour distances are small. Nuraini et al. (2023) needed CIELAB + HSV combined specifically because adjacent tomato ripeness stages differ by only 10–20° of hue — the subtle ΔE differences required CIELAB's perceptual uniformity to resolve. My two classes — green (H≈90–130°) vs yellow (H≈15–30°) — are separated by ~70° of hue. HSV alone provides equivalent discriminative power without calibration overhead. CIELAB also requires white-point calibration per camera, which is impractical without a calibrated colorimeter in a student lab.
+*CIELAB also requires white-point calibration per camera using a calibrated colorimeter. In a student lab environment, that hardware isn't available. HSV gives me equivalent discriminative power without that calibration overhead."*
 
 ---
 
-### Q: "Your HSV threshold parameters (H<20°, S≥50, etc.) and grade percentages (5%, 20%) look arbitrary."
+### Q: "How do you calibrate the HSV thresholds? How do you handle different lighting conditions?"
 
-**Who asks:** Dr. Woo Chaw Seng — his sharpest HSV attack.
+*"For FYP 1, the system operates under a controlled light hood that constrains the lighting temperature and intensity. So calibration isn't critical at this stage.*
 
-**Defense — HSV zone parameters:**
+*For FYP 2, I plan a two-step calibration. First, white-balance normalisation at startup — place a grey reference card on the tray, capture one frame, compute the per-channel mean of the grey region, and apply a multiplicative correction to all subsequent frames. This removes colour cast from different lighting conditions. One card, one frame, done.*
 
-Each parameter is derived from the OpenCV HSV gamut geometry:
-- **H < 20° (core yellow):** Pure yellow in OpenCV HSV sits at H≈15–25°. H=20° is the centre of the yellow gamut range.
-- **S ≥ 50 (core yellow saturation):** Below S=50, the hue channel is unreliable — the pixel is too desaturated to distinguish yellow from faded green or a lit surface. S=50 is the minimum at which Hue is a meaningful discriminator.
-- **H 20–30°, S ≥ 100 (border zone):** This hue range includes both faded yellow and lime green depending on saturation. S≥100 in the border zone rules out pale greens while admitting genuinely desaturated yellows in the core zone.
-- **S ≤ 40, V ≥ 150 (glare):** Specular highlights are near-white — very low saturation, very high value. These thresholds target the achromatic bright region.
+*Second, threshold refinement on real cucumbers — capture 50 to 100 cucumbers with known yellowing percentages measured by hand, plot HSV pixel counts against those measurements, and adjust thresholds until they correlate within around 5%. This is the same calibration workflow Nuraini et al. used before their production deployment."*
 
-All parameters are geometrically grounded in the HSV gamut. They are theoretically derived placeholders — empirical calibration with a Macbeth ColorChecker under deployment lighting is a FYP 2 task.
+---
 
-**Defense — grade thresholds (5%/20% vs standard's 10%/33%):**
+### Q: "Your HSV thresholds look arbitrary."
 
-FFV-26 specifies Class I ≤10% yellowing and Class II ≤33%. The pipeline uses 5% and 20% — deliberately more conservative:
-1. **Food safety direction:** False rejection (Grade A cucumber called Grade B) is economically wasteful but food-safe. False acceptance is the dangerous failure mode. Conservative thresholds bias toward rejection.
-2. **FYP 2 calibration will move them toward 10%/33%** as empirical data from human-graded samples shows where the actual boundary lies.
+*"They're actually derived from the OpenCV HSV gamut geometry. Pure yellow in OpenCV HSV sits at H 15 to 25 degrees, so H less than 20 is the centre of that yellow range. The saturation threshold of S greater than or equal to 50 is the minimum at which the hue channel is reliable — below that, the pixel is too desaturated to distinguish yellow from faded green. The border zone thresholds target the ambiguous region where faded yellow and lime green overlap. The glare gate targets near-white pixels — very low saturation, very high brightness.*
+
+*For the grade percentages, I use 5% and 20% instead of the standard's 10% and 33% deliberately — more conservative thresholds bias toward rejection, which is the food-safe direction. False rejection wastes one cucumber. False acceptance is a food safety failure. FYP 2 calibration will bring those values closer to the standard's actual boundaries."*
+
+---
+
+### Q: "FFV-26 says 10% yellow for Grade B and 33% for Grade C. Your system uses 5% and 20%. You're downgrading cucumbers the standard would accept — that causes real commercial harm."
+
+*"I understand why that looks wrong, and I want to be transparent about it. There are two reasons the thresholds are more conservative.*
+
+*First, my camera only sees the top face of the cucumber. If 5% of the visible top surface is yellow, the total yellowing across the whole surface — including the underside — could realistically be closer to 10%. So the 5% visible threshold is actually approximating the standard's 10% total surface threshold, compensating for the single-view limitation.*
+
+*Second, HSV colour segmentation can occasionally misclassify greenish-yellow or over-lit regions as yellow, especially before full calibration. Tighter thresholds absorb that sensor noise in the food-safe direction.*
+
+*I acknowledge that FYP 2 calibration needs to establish the exact relationship between visible HSV yellow percentage and the standard's assessed total surface percentage. Once that calibration exists, the thresholds can be adjusted to correctly match 10% and 33%. Until then, conservative is the safer choice."*
+
+---
+
+### Q: "One of your cited papers extracts colour space features and trains a classifier on top. Why didn't you do the same thing?"
+
+*"I think you're referring to Nuraini et al. 2023 — they extracted CIELAB and HSV features from tomato images and trained an LDA classifier to identify six ripeness stages. That approach makes complete sense for that problem, because the end goal there is a category — 'this tomato is at stage 3.' The classification is the result.*
+
+*For my system, the colour criterion in FFV-26 is not a category. It's a measurement: what percentage of the surface is yellow? The standard says Class I allows less than 10% yellowing. A classifier trained on colour features would output 'Grade A' or 'Grade B' — it cannot output '7.3% yellowing.' There is no path from a trained colour classifier to the percentage the standard actually specifies.*
+
+*My HSV pixel counting is feature extraction — I am extracting the yellow pixel ratio from the colour space. The difference is I use it directly as the measurement the standard requires, instead of feeding it into a classifier that would then learn to approximate a threshold I can already compute exactly. Why add a learning step to approximate something I can measure directly?*
+
+*There's also a data issue. Training a colour classifier for cucumber grading would need labelled cucumbers with ground-truth grade assessments. That dataset doesn't exist yet. My pixel counting approach requires zero training data for the colour module — it works from the first cucumber."*
 
 ---
 
 ### Q: "HSV is sensitive to lighting. Your system breaks outside the lab."
 
-**Who asks:** Dr. Narsimlu Kemsaram.
-
-**Defense:**
-
-Three mitigations: (1) An industrial light hood constrains lighting temperature and intensity in the deployment environment. (2) The glare gate flags and rejects images where over-exposure makes colour analysis unreliable — rather than producing wrong grades silently. (3) FYP 2 adds a white-balance calibration step at startup using a reference grey card. FYP 1 is correct under controlled conditions; lighting robustness is a documented FYP 2 task.
-
----
-
-### Q: "Why not train a CNN to classify green vs yellow? Deep learning handles colour well."
-
-**Who asks:** Dr. Woo Chaw Seng.
-
-**Defense:**
-
-Three reasons HSV is the correct tool, not a fallback:
-
-1. **The standard measures surface percentage, not a label.** FFV-26 grades by how much of the surface is discoloured. A CNN outputs "Grade A/B" — not "23% of the surface is yellow." HSV pixel counting directly measures that percentage.
-2. **Two classes 70° apart don't need a neural approximator.** A CNN on this problem would learn to threshold the hue channel at ~H=30–40°, which is exactly what my gate computes deterministically. Nuraini needed two colour spaces and LDA for six tomato stages because those classes are only 10–20° apart.
-3. **Training a colour CNN requires thousands of pixel-labelled images** — the same annotation burden as the defect model, with the same inter-rater noise problems.
+*"Three mitigations are already in place or planned. First, the industrial light hood constrains the lighting in deployment. Second, the glare gate — if over-exposure makes colour analysis unreliable, the system flags and rejects that image rather than producing a wrong grade silently. Third, the white-balance calibration step in FYP 2 handles different lighting environments at startup. FYP 1 is correct under controlled conditions. Lighting robustness is a documented FYP 2 task."*
 
 ---
 
@@ -264,96 +264,81 @@ Three reasons HSV is the correct tool, not a fallback:
 
 ---
 
-### Q: "Why object detection for defects? A classifier like MobileNetV2 got 93%. Isn't that simpler?"
+### Q: "Why object detection for defects? A classifier got 93%. Isn't that simpler?"
 
-**Who asks:** Dr. Woo Chaw Seng.
+*"A classifier tells you a defect exists. The food standard asks how large it is. FFV-26 specifies Class I allows up to 3 centimetres of scar length, and Class II allows up to 4 square centimetres of total scar area. A label of 'defect present' has no path to centimetres — regardless of how accurate the classifier is.*
 
-**Defense:**
-
-A classifier outputs "defect present/absent." FFV-26 grades scars against dimensional thresholds: Class I ≤3 cm scar length, Class II ≤4 cm² total area. A label contains no geometric information — it cannot say "this scar is 22 mm, within the 30 mm Class I limit." OBB detection gives instance count (for binary rot decision), OBB major axis in pixels → mm (scar length), and OBB area → mm² (scar area). These are the quantities the standard specifies.
-
-Golzar et al. (2024): 94.14% on three-class shape labels. A label of "defective" still needs a second decision — Grade B (minor defects, Class II) or Grade C (reject)? Golzar cannot make that distinction. OBB makes it in one pass.
-
-Mia et al. (2021): 93.23% binary disease presence — correct for the rot criterion (binary: any rot = reject). But Mia cannot serve the scar criterion where the standard specifies centimetres.
-
-**One-liner:** *"A classifier tells me a defect exists. The standard requires me to know how large it is. A classifier has no path to centimetres regardless of accuracy."*
+*OBB detection gives me what I actually need: instance count for the binary rot decision, OBB major axis for scar length in millimetres, and OBB area for scar area in square millimetres. Those map directly to the standard's clauses."*
 
 ---
 
-### Q: "Why OBB detection and not segmentation? You used segmentation for cucumbers."
+### Q: "You already use colour spaces for yellowing detection. Why not just use colour spaces for defect detection too? Why do you need a whole detection model?"
 
-**Who asks:** Dr. Woo Chaw Seng — notes the inconsistency.
+*"The yellowing analysis works with colour because yellow has a very clear, consistent HSV signature — H 15 to 30 degrees, good saturation. You can draw a reliable line around it in colour space.*
 
-**Defense:**
+*Scars don't have that. A scar on a cucumber is essentially the same green as the surrounding skin — the difference is in surface texture and geometry, not hue. If I tried to threshold for 'slightly darker green patches,' I'd get false positives from every shadow, every depth contour, and every lighting gradient on the surface. The colour difference between a scar and a lit area on a curved surface can be smaller than the colour difference between two healthy spots under slightly different illumination.*
 
-The model type follows what the downstream measurement requires:
-- **Cucumber task:** crop a per-pixel ROI for colour and curvature analysis → segmentation is *required* (a bounding box crop includes background pixels that corrupt the analysis).
-- **Defect task:** measure scar length and area, flag rot presence → OBB is *sufficient* (dimensions from the bounding box major/minor axes; no pixel boundary needed).
+*Rots are brown-black, but dirt and shadows look the same in HSV. A trained detector learns the visual pattern of a rot — its shape, texture, and spatial context — not just its colour in isolation.*
 
-More fundamentally — the Clement Principle: aligning the measurement method's output unit with the standard's clause unit is the primary driver of accuracy. FFV-26's scar clause specifies cm and cm²; OBB major axis gives cm directly. A segmentation pixel count requires a cucumber-size-dependent conversion to reach cm — introducing the same measurement-unit mismatch Clement et al. (2013) showed degrades accuracy by 15 points.
-
-For rots: the standard's rule is binary. Segmentation produces a pixel-perfect rot boundary for a criterion that only needs "is there a rot instance?" — unnecessary precision with no standards basis.
+*There's also a fundamental output problem. Even if colour segmentation correctly flagged defective pixels, I'd get a blob — not a defect instance with a dimension. FFV-26 asks for scar length in centimetres. To go from a colour blob to a length, I'd need connected component analysis, shape fitting, and separation of touching defects. That's essentially rebuilding a detection pipeline from scratch, less reliably. Using a trained OBB detector does it directly and correctly."*
 
 ---
 
-### Q: "You changed your defect module from segmentation to OBB detection. You contradicted your own methodology."
+### Q: "How do defects actually appear in your colour analysis? Does the colour analysis pick them up at all?"
 
-**Who asks:** Either panelist — most direct attack on the switch.
+*"The colour analysis and defect detection are completely separate modules — they don't interact. The colour analysis only measures yellow pixels against the total cucumber area. It doesn't look for defects.*
 
-**Defense:**
+*But your question is interesting — do defects accidentally register in the colour analysis? It depends on the defect type. A brown rot patch has some reddish-brown hue that sits in a different HSV range from both green and yellow — it would mostly be excluded from both the green count and the yellow count, essentially becoming 'unaccounted for' pixels. A scar, which is roughly the same colour as the cucumber, would register as green and not affect the yellow percentage at all.*
 
-The methodology was not contradicted — a measurement unit error in the original design was corrected.
-
-The original design assumed defect severity should be measured as a surface fraction (10%, 33% thresholds). When those thresholds were traced to the standard during FYP 2 calibration planning, they were found in FFV-26's *Colour* clause — not the *Defects* clause. The Defects clause specifies absolute dimensions (cm, cm²) and binary presence for rots. The original design had imported a surface-fraction metric from one clause and applied it to a criterion measured in a completely different unit.
-
-After the switch, every criterion uses the unit its own FFV-26 clause specifies:
-
-| Criterion | FFV-26 clause unit | Module measurement |
-|---|---|---|
-| Colour | Surface fraction (%) | yellow_px / cucumber_px | ✓ unchanged |
-| Curvature | mm/10 cm | RMS/chord ratio | ✓ unchanged |
-| Rots | Binary presence | Instance count > 0 | ✓ corrected |
-| Scars | cm and cm² | OBB major axis → mm, area → mm² | ✓ corrected |
-
-The contradiction was in the original design. The switch removes it.
+*So the short answer is: defects don't meaningfully contaminate the colour analysis. The two modules measure independent things — one measures how yellow the surface is, the other detects structural damage instances. On the dashboard, they're displayed as separate overlays — yellow pixel highlighting from the colour module, and OBB annotations from the defect module — on top of the same segmentation mask."*
 
 ---
 
-### Q: "Why didn't you catch this in FYP 1? You designed the defect module wrong."
+### Q: "Why did you switch from segmentation to OBB detection for defects? You used segmentation for cucumbers."
 
-**Who asks:** Either panelist.
+*"The main reason is measurement units. The choice of model follows what the downstream measurement requires.*
 
-**Defense:**
+*For cucumbers, I need a per-pixel mask — because colour percentage and curvature analysis both run over the full mask area. A bounding box crop would include background pixels and corrupt those measurements. So segmentation is required there.*
 
-FYP 1 was the requirements and architecture phase. The pixel-percentage approach was a reasonable first operationalisation — it ranked defect severity monotonically and produced coherent grade outputs during stub testing. The measurement unit error only became visible during threshold calibration planning for FYP 2, when searching the standard for defect percentage tolerances returned nothing. That search found "3 cm" and "4 cm²" instead — which triggered the audit.
+*For defects, I need scar length in centimetres and scar area in square centimetres. OBB gives me the major and minor axes directly — I convert those to real-world units using the known pixel-to-millimetre ratio. Segmentation would give me a pixel count, which I'd then have to convert relative to cucumber size — an extra step that introduces measurement-unit mismatch. OBB is the right tool for that specific output unit.*
 
-The methodologically correct response is to fix the measurement unit *before* FYP 2 training begins. Fixing it after training would require relabelling the entire dataset, retraining, and recalibrating. Catching a unit error in the planning phase rather than post-training is the right engineering decision.
+*There's also a secondary benefit: segmentation models are heavier in memory and inference time. For defects, pixel-level precision adds no value, so switching to OBB also helps balance accuracy and latency within my 15-second cycle time."*
+
+---
+
+### Q: "You changed your defect module. You contradicted your own methodology."
+
+*"I'd actually frame it as correcting a design error, not contradicting the methodology.*
+
+*The original design measured defect severity as a surface fraction — 10% or 33% thresholds. When I traced those numbers back to FFV-26 during FYP 2 planning, I found that those percentages are in the Colour clause, not the Defects clause. The Defects clause specifies absolute dimensions — centimetres and square centimetres. So the original design had imported a metric from one clause and applied it to a completely different criterion.*
+
+*The switch fixes that unit mismatch. It's the right engineering decision to catch it now, before FYP 2 training starts. If I had trained the model first and then found this error, I'd have to relabel the entire dataset and retrain."*
+
+---
+
+### Q: "You said OBB major axis gives scar length in millimetres. How? What's your pixel-to-mm conversion and how was it established?"
+
+*"The pixel-to-mm ratio is established once during setup calibration. You place a reference object of known dimensions — a ruler or a calibration card — on the tray at the same height as where cucumbers will sit. Capture one frame, measure the known object in pixels, divide by the real-world size. That gives you the pixels-per-millimetre ratio, which is stored and applied to all measurements during operation.*
+
+*Since the camera is mounted at a fixed height above the tray, the working distance is constant for every cucumber. The only variable is that a thicker cucumber sits slightly higher — a cucumber that's 4 cm in diameter sits about 2 cm higher than the tray surface. At a working distance of around 50 cm, that 2 cm height change introduces roughly a 4% scale error. For FYP 1, that's within acceptable tolerance. FYP 2 can address this more precisely by using the depth channel to compute a per-cucumber working distance and adjusting the scale factor accordingly."*
 
 ---
 
 ### Q: "The standard says 'practically free from decay.' Doesn't 'practically' allow some rot tolerance?"
 
-**Who asks:** Dr. Woo Chaw Seng — precise standards language challenge.
+*"'Practically free' is a defined term in UN/ECE standards language, and the key is what appears in Section 4 — the Tolerances table. UN/ECE only lists criteria with non-zero tolerance in that table. The rot and decay criterion does not appear in Section 4 at all. That absence is the standard's way of saying zero tolerance.*
 
-**Defense:**
-
-"Practically free" is a defined term in UN/ECE standards language. It is used in the Minimum Requirements section where the §IV Tolerances table provides market-specific allowances. The rot/decay criterion **does not appear in §IV** — its absence from the tolerance table is the standard's mechanism for zero tolerance. UN/ECE standards list only criteria with non-zero tolerance in §IV; criteria with zero tolerance are excluded entirely.
-
-The practical inspector interpretation: any visible rot — no matter how small — disqualifies the cucumber. "Practically" acknowledges that invisible sub-surface microscopic decay cannot be detected by visual inspection; it does not introduce a visible-rot percentage tolerance.
+*'Practically' only acknowledges that invisible, microscopic subsurface decay can't be detected by visual inspection. It doesn't introduce any percentage allowance for visible rot. Any visible rot disqualifies the cucumber."*
 
 ---
 
-### Q: "Your defect model isn't trained. One of three criteria always returns 'no defects.' This is not a complete system."
+### Q: "Your defect model isn't trained. One criterion always returns 'no defects.' This is not a complete system."
 
-**Who asks:** Either panelist — most obvious attack in the entire project.
+*"The architecture is complete — the interface is defined, the OBB scoring logic is implemented, the grade fusion node accepts and processes DefectResult, and the dashboard renders defect annotations. I've verified all of this with controlled stub outputs.*
 
-**Defense:**
+*What's missing is the trained weight file. I deferred that to FYP 2 deliberately — OBB annotation requires oriented boxes aligned to the scratch direction, and rushing that annotation produces incorrect orientations that would corrupt dimensional measurements. Annotation quality matters more than speed here.*
 
-The distinction is architecture vs trained weights. The architecture is complete: `defect_detection_node` interface is defined, dimensional OBB scoring logic is implemented, `grade_fusion_node` accepts and processes `DefectResult`, and the dashboard renders defect annotations — all verified with controlled stub outputs.
-
-What is missing is the trained YOLOv11-obb weight file. This is deferred to FYP 2 for a principled reason: OBB annotation quality (oriented boxes aligned to scratch direction) requires more care than polygon masks. Rushing annotation produces incorrect OBB orientations that corrupt dimensional measurements.
-
-FYP 1 deliverable: architecture-validated proof-of-concept pipeline. FYP 2 deliverable: trained model + full evaluation.
+*FYP 1 deliverable is an architecture-validated proof-of-concept. FYP 2 deliverable is the trained model and full evaluation."*
 
 ---
 
@@ -361,37 +346,15 @@ FYP 1 deliverable: architecture-validated proof-of-concept pipeline. FYP 2 deliv
 
 ---
 
-### A/B/C Grading — How Each Module Output Feeds the Final Grade
-
-| Criterion | Grade A eligible | Grade B ceiling | Grade C hard veto |
-|---|---|---|---|
-| Curvature | STRAIGHT (ratio < 3%) | SLIGHTLY_CROOKED (3–15%) | CROOKED (≥15%) |
-| Colour | yellow_pct < 5% | 5% ≤ yellow_pct < 20% | yellow_pct ≥ 20% |
-| Defects | NONE (no instances) | MINOR (≤30mm, ≤200mm²) or MAJOR (≤50mm, ≤400mm²) | SEVERE (any rot OR scar >50mm OR area >400mm²) |
-
-**Key rule:** Grade C fires if **any single criterion** triggers its veto. Grade A requires **all three** to pass Class I simultaneously. Everything else is Grade B.
-
-**Important:** MAJOR defects (scars within Class II tolerance) are Grade B ceiling — not Grade C. The previous design incorrectly included MAJOR in the Grade C veto. After the OBB switch, only SEVERE (rot present or beyond Class II dimensions) triggers Grade C.
-
----
-
 ### Q: "Rule-based systems are brittle. A trained fusion model would be more accurate."
 
-**Who asks:** Dr. Woo Chaw Seng.
-
-**Defense:**
-
-A trained fusion classifier would require labelled data I don't yet have (FYP 2 task). More fundamentally: the grading criteria are legally defined by an international food standard, not learned from data. A logistic regression might learn that a slightly crooked cucumber with no defects can be Grade A — the standard explicitly prohibits this. Rules are the only approach that guarantees standard compliance. After FYP 2 delivers empirical calibration data, a data-driven fusion layer becomes more defensible.
+*"I'd need labelled data first — cucumbers with ground-truth grades and all three measurements. That dataset is a FYP 2 task. More fundamentally, the grading rules are legally defined by an international standard. A trained model might accidentally violate them in ways I can't predict or detect. Rules guarantee 100% compliance. Once FYP 2 delivers that calibrated data, adding a data-driven layer becomes a reasonable next step."*
 
 ---
 
-### Q: "A slightly crooked cucumber with perfect colour and no defects gets Grade B. Shouldn't a single minor criterion deduction allow Grade A with a penalty?"
+### Q: "A slightly crooked cucumber with perfect colour and no defects gets Grade B. Shouldn't it be Grade A with a minor penalty?"
 
-**Who asks:** Either panelist.
-
-**Defense:**
-
-This is how the international standard works — Class I requires all criteria to be within tolerance simultaneously. A cucumber failing any Class I criterion is Class II regardless of how good the others are. I am implementing the standard faithfully. The raw measurement values are all recorded alongside the grade (`grade_detail` in the output), so downstream users can sub-sort within Grade B if needed. But the grade assignment itself follows the standard's veto structure.
+*"That's actually how the standard works — Class I requires all three criteria to pass simultaneously. If any one criterion fails the Class I threshold, the cucumber is Class II regardless of how well it performs on the other two. I'm implementing FFV-26 faithfully. The individual measurement values are all recorded in the output, so users can sub-sort within Grade B if they want — but the grade assignment itself follows the standard."*
 
 ---
 
@@ -401,21 +364,19 @@ This is how the international standard works — Class I requires all criteria t
 
 ### NFR 1 — Grading Accuracy ≥ 80% (not yet measured)
 
-**Q: "You haven't measured your core accuracy claim. How is this a working system?"**
+**Q: "You haven't measured your core accuracy claim."**
 
-**Defense:** I am presenting a proof-of-concept, not a validated product. The 80% target is a design target derived from the human inter-rater baseline (studies show trained graders agree ~80–85% with each other). Setting it higher would claim the system outperforms human graders — a claim FYP 1 cannot support. The mAP@50 = 0.953 for segmentation is the critical upstream proxy: grading accuracy is bounded by segmentation quality — you cannot grade what you cannot see. Exceeding NFR 2 by 10.3 points provides strong evidence the foundation is sound. Full evaluation requires a physical setup, a human grader panel, and a test dataset — all FYP 2 prerequisites.
+*"This is a proof-of-concept, not a validated product. The 80% target comes from the human inter-rater baseline — trained graders only agree about 80 to 85% of the time with each other. Setting the target higher would be claiming the system outperforms humans, which I can't support at this stage.*
+
+*What I can show is the segmentation result: mAP@50 of 0.953. That's the critical upstream proxy — you cannot grade what you cannot segment. Exceeding that NFR by 10 percentage points gives strong evidence that the foundation is sound. Full grading accuracy evaluation needs a physical setup, a human grader panel, and a proper test dataset. Those are all FYP 2 prerequisites."*
 
 ---
 
-### NFR 2 — Cucumber Segmentation mAP@50 ≥ 85% → **ACHIEVED: 0.953**
+### NFR 2 — Segmentation mAP@50 ≥ 85% → ACHIEVED: 0.953
 
-**Q: "mAP@50 is lenient. Why not mAP@50:95?"**
+**Q: "140 test images gives high-variance mAP. Your number could just be noise."**
 
-**Defense:** mAP@50:95 rewards pixel-perfect boundary precision. The downstream analyses are summary statistics over the mask — a slightly imprecise boundary changes colour percentage by <0.1% on a 500-pixel cucumber. The relevant question is "does the mask cover the cucumber body?" — answered by mAP@50. The mAP@50:95 figure from the training run is available (~0.65–0.75); I am transparent about both.
-
-**Q: "140 test images (10% of 1,400) gives high-variance mAP. Your number could be noise."**
-
-**Defense:** The validation set (~280 images) also converged to ~0.94, consistent with the test result. Cross-validation is a FYP 2 improvement. The result is so far above the 85% NFR (0.953 vs 0.85) that the requirement is satisfied with high confidence even under statistical uncertainty.
+*"The validation set of about 280 images also converged to around 0.94 — consistent with the test result. More importantly, the result is 0.953 against a threshold of 0.85 — that's a 10-point margin. Even with statistical uncertainty from a small test set, it's highly unlikely the true performance is below 0.85. Cross-validation is a planned FYP 2 improvement."*
 
 ---
 
@@ -423,11 +384,13 @@ This is how the international standard works — Class I requires all criteria t
 
 **Q: "70% means 30% of defects are missed. Missing a rot is a food safety failure."**
 
-**Defense:** For the rot class specifically, the grading logic provides an absolute safety guarantee beyond model accuracy: the rot veto is binary and unconditional — any detected rot instance triggers Grade C immediately, with no size threshold. The veto is architecturally stronger than the old 2.0× weighted-percentage approach, which could be fooled by a small rot staying below a percentage threshold. A missed rot by the model is a detection failure; a detected rot is an unconditional reject. Per-class training (weighted loss favouring rot recall) and a lower rot-class confidence threshold are FYP 2 mitigations.
+*"For the rot class specifically, there's a safety guarantee that goes beyond model accuracy. The rot veto in my grading logic is binary and unconditional — any detected rot instance triggers Grade C immediately, no size threshold. A missed rot is a detection failure at the model level, but a detected rot is an unconditional reject.*
+
+*For FYP 2, I'll also apply per-class weighted loss to favour rot recall, and lower the confidence threshold specifically for the rot class — both standard techniques for safety-critical class imbalance."*
 
 **Q: "You revised the NFR from 0.75 to 0.70. Isn't that lowering the bar?"**
 
-**Defense:** The revision was driven by Paewboontra & Nimsuk (2024) — the closest published benchmark: two-class produce defect detection on 917 images (3× my dataset), best defect F1 = 0.63 with YOLOv5-seg. Setting NFR at 0.75 would require outperforming the literature on less data with no evidence. 0.70 is above the published benchmark and still requires real improvement from YOLOv11's architectural advances. It is ambitious, not lenient.
+*"The revision is grounded in the closest published benchmark I could find: Paewboontra and Nimsuk 2024, two-class produce defect detection on 917 images — three times my dataset size — with a best defect F1 of 0.63 using YOLOv5-seg. Setting my NFR at 0.75 would require outperforming the literature on less data with no evidence to support that. 0.70 is above the published benchmark and still requires real improvement from YOLOv11's advances. It's ambitious, not lenient."*
 
 ---
 
@@ -435,81 +398,149 @@ This is how the international standard works — Class I requires all criteria t
 
 **Q: "Industrial sorters process 3–5 cucumbers per second. 15 seconds is commercially useless."**
 
-**Defense:** Agreed — 15 s is not commercial throughput. This is an explicitly scoped proof-of-concept. The grading accuracy question and the throughput question are decoupled: this FYP answers accuracy; throughput is a hardware replacement. The 15 s budget breaks down as: ~1 s vision, 0.5–2 s ROS 2 overhead, 1–3 s MoveIt planning, 5–10 s arm motion at safe student-prototype speeds. The arm motion time is a hardware constraint — stepper motors at conservative angular velocities — not a software problem. Path to commercial throughput: GPU inference (~50 ms), industrial arm (0.5–1 s motion), pipelined operation, conveyor + deflector gates. None of these require changing the vision pipeline.
+*"I'd agree — 15 seconds is not commercial throughput. My 15-second budget breaks down as roughly 1 second for vision, 0.5 to 2 seconds for ROS 2 overhead, 1 to 3 seconds for MoveIt planning, and 5 to 10 seconds for arm motion at safe student prototype speeds. That arm motion time is a hardware constraint — stepper motors at conservative speeds. It's not a software problem.*
+
+*This FYP answers the grading accuracy question. Throughput is a separate hardware replacement problem. Commercial speed would require a GPU for inference, an industrial arm, and pipelined operation. None of those changes touch the vision pipeline at all."*
 
 ---
 
-## PART 8 — DEPLOYMENT & ROBOTICS (Dr. Narsimlu)
+## PART 8 — SYSTEM DESIGN & SCALABILITY
+
+---
+
+### Q: "Can your system scale to other produce species, or is it just for cucumbers?"
+
+*"The architecture is species-agnostic — only the parameters are species-specific. There are basically three things that would change for a different species.*
+
+*First, the segmentation model would need retraining on the new species — maybe 1,000 to 1,500 images. But the pipeline just accepts a weight file, so that's a swap, not a redesign.*
+
+*Second, the analysis module thresholds would need recalibration. For a species that naturally curves, like a banana, I'd recalibrate the STRAIGHT threshold to account for that natural shape. For a species with natural surface colour variation, I'd recalibrate the HSV gate.*
+
+*Third, the grade fusion rules would reference the relevant standard for that produce type. The rule structure itself — all Class I passes means Grade A, any veto means Grade C — is consistent across most UN/ECE produce standards.*
+
+*What doesn't change is the pipeline architecture, the ROS 2 nodes, the grade fusion logic, or the robot interface. It's more of a recalibration exercise than a re-engineering one."*
+
+---
+
+## PART 9 — DEPLOYMENT & ROBOTICS (Dr. Narsimlu)
 
 ---
 
 ### Q: "Your robot integration is only simulated in Gazebo. What real engineering challenges do you expect?"
 
-**Defense:**
+*"Three specific challenges, all scoped to FYP 2.*
 
-Three specific challenges are anticipated and scoped to FYP 2:
+*First, hand-eye calibration. In simulation, the pixel-to-robot-frame transform is defined in the URDF. On the physical robot, it has to be measured empirically — standard checkerboard calibration across multiple arm poses. Without that, the arm picks at systematically offset positions.*
 
-1. **Hand-eye calibration.** The `depth_projection_node` converts pixel coordinates to robot-base-frame pick positions using a TF2 transform from `astra_color_optical → robot_base_link`. In simulation this is defined in the URDF. On the physical robot it must be measured empirically — standard checkerboard calibration across multiple arm poses. Without this, the arm picks at systematically offset positions.
+*Second, gripper-cucumber contact. Real cucumbers vary in diameter from about 2 to 4 centimetres and have different stiffness. The gripper gap needs to be tuned against actual cucumbers. Simulation can't predict that.*
 
-2. **Gripper-cucumber contact.** MoveIt treats the gripper as rigid. Real cucumbers vary in diameter (2–4 cm) and stiffness. Gripper open/close gap must be tuned against real cucumbers — simulation cannot predict this.
+*Third, IR depth noise on curved waxy surfaces. The Astra camera uses structured IR, and curved shiny surfaces cause specular reflections that create depth dropouts near curved edges. My depth projection node needs to use median pooling over a centroid region rather than a single pixel for a stable pick height. That noise pattern simply doesn't appear in Gazebo.*
 
-3. **IR depth noise on curved waxy surfaces.** The Astra uses structured IR. Curved, shiny cucumber surfaces produce specular IR reflection causing depth dropouts near curved edges. The `depth_projection_node` must use median pooling over a centroid region — not a single pixel — for stable pick height. This noise pattern does not appear in Gazebo.
-
-Simulation validates the logic: trajectory sequences, bin positions, collision objects, and grade-to-bin routing are verified before hardware is touched.
+*Simulation validates the logic — trajectory sequences, bin positions, collision objects, grade-to-bin routing — before hardware is touched."*
 
 ---
 
 ### Q: "Why ROS 2 for a simple two-node pipeline?"
 
-**Defense:**
+*"Three reasons. First, MoveIt 2 requires ROS 2 — it's not separable. Bypassing ROS 2 means reimplementing the MoveIt interface from scratch, which is a much bigger task.*
 
-1. **MoveIt 2 requires ROS 2** — it is not separable. Bypassing ROS 2 means reimplementing the MoveIt interface from scratch.
-2. **Three analysis nodes run in parallel** — curvature, colour, and defect nodes all process the same detection simultaneously via pub-sub fan-out. A serial script would execute them sequentially, increasing analysis time from max-of-times to sum-of-times.
-3. **ROS Bag logging** provides automatic replay debugging — every topic is recorded. I can replay a problematic grading run offline without the physical robot present.
+*Second, my three analysis nodes — curvature, colour, and defect — run in parallel via pub-sub fan-out. A serial script would execute them one after another. ROS 2 lets me run them simultaneously, so total analysis time is the maximum of the three, not the sum.*
 
-The 0.5–2 s ROS 2 overhead is budgeted into the 15 s NFR.
+*Third, ROS Bag logging records every topic automatically. I can replay any problematic grading run offline without the physical robot present — which is very useful for debugging."*
 
 ---
 
 ### Q: "What happens if the model fails to detect a cucumber? Does the arm try to pick empty space?"
 
-**Defense — three protection layers:**
-
-1. Detections below 0.5 confidence are discarded before `/cucumber/detections` is published.
-2. ROI sanity check: each detection must have plausible cucumber aspect ratio (1.5–5:1) and area. A shadow or tray edge fails this.
-3. **No detection = no action.** `arm_controller_node` only executes on receipt of a `GradeResult` message. Nothing published = arm stays at rest pose. Inaction is the failure mode, not erroneous movement.
+*"Three layers of protection. First, any detection below 0.5 confidence is discarded before publishing. Second, a sanity check verifies that each detection has a plausible cucumber aspect ratio — between 1.5 and 5 to 1 — and a reasonable area. A shadow or tray edge would fail that check. Third, the arm controller only executes when it receives a GradeResult message. If nothing is detected and nothing is published, the arm stays at its rest pose. Inaction is the safe failure mode."*
 
 ---
 
 ### Q: "A real tray has 5–10 cucumbers. Your architecture only handles one at a time."
 
-**Defense:**
+*"Actually, the vision pipeline handles all of them in one pass. YOLOv11 outputs a CucumberDetectionArray — all instances from a single frame. All three analysis nodes process every instance simultaneously. The arm is the sequential part — it sorts them one by one after they're all graded. For a 5-cucumber tray, all 5 are graded in about 1 second, and the arm sorts them sequentially from there. The vision pipeline is never the bottleneck."*
 
-The vision pipeline already handles multiple cucumbers in one inference pass — YOLOv11 outputs a `CucumberDetectionArray`. All three analysis nodes process every instance in the array simultaneously. The arm queues grade results and sorts sequentially. For a 5-cucumber tray: all five graded in ~1 s, arm sorts them in 5×15 s = 75 s. Vision is never the bottleneck.
+---
+
+## PART 10 — KNOWN LIMITATIONS & SYSTEM GAPS
+
+---
+
+### Q: "Your camera only sees one side of the cucumber. Defects or yellowing on the underside are completely invisible to you. How can you grade a cucumber you've only half-seen?"
+
+*"That's correct — and it's a known limitation. The camera sees the top face only. The underside is not observed.*
+
+*Two things to say in defence. First, FFV-26's own visual inspection protocol typically involves cucumbers resting on a conveyor surface with inspectors viewing from above and the sides — the standard itself has the same single-position observability constraint. A single-pass visual inspection is how commercial grading lines work too.*
+
+*Second, I've already compensated for this in the colour thresholds: I use 5% instead of the standard's 10% precisely because single-view underestimates total surface yellowing. For defects, the limitation affects recall — some real defects go undetected — not precision. No false positives are generated.*
+
+*The fix in FYP 2 is a conveyor flip mechanism or a second camera mounted below a transparent tray. The pipeline doesn't need any changes to accommodate a second view — it processes whatever images it receives."*
+
+---
+
+### Q: "FFV-26 also specifies size categories based on length. Your system doesn't grade by size. Your output isn't a complete FFV-26 grade."
+
+*"That's true — size grading was scoped out of FYP 1. FFV-26 does define length categories, and a fully compliant label would include both a quality grade and a size designation.*
+
+*The infrastructure is already there though. The segmentation mask gives me the bounding dimensions of each cucumber, and with the pixel-to-mm calibration in place, extracting length is a straightforward calculation — it's essentially the major axis of the segmentation mask converted to millimetres. It's a relatively small addition in FYP 2, not a new module. FYP 1 focused on proving the three quality criteria — curvature, colour, and defects — which are the harder and more novel part of the problem."*
+
+---
+
+### Q: "You claim a ≤15 second cycle time, but you haven't measured it. Have you actually timed your pipeline end-to-end?"
+
+*"Not with a formal measurement on real hardware — that's a FYP 2 validation task. But I can break down the budget and show it's achievable. YOLOv11 inference on CPU is roughly 500ms to 1 second per frame. Curvature computation and colour analysis are both under 100 milliseconds — they're NumPy operations over a binary mask. ROS 2 message passing adds about 0.5 to 2 seconds. MoveIt 2 planning adds 1 to 3 seconds. Robot arm motion at safe student prototype speeds accounts for 5 to 10 seconds. Even at the high end of each estimate, the total is comfortably under 15 seconds.*
+
+*The arm motion is the dominant cost, and it's a hardware constraint — not a software problem. Once FYP 2 has the physical setup running, formal profiling will be done and the NFR will be formally validated."*
+
+---
+
+### Q: "Your robot claims are all based on Gazebo simulation. The sim-to-real gap is well documented. How do you know any of this will work on real hardware?"
+
+*"I'd frame what simulation validates and what it doesn't. What the Gazebo simulation does validate: the ROS 2 node graph is correct, the MoveIt 2 planning interface works, the topic and service contracts between nodes are correct, and the grade-to-bin routing logic behaves as expected. Those are software architecture claims, and simulation verifies them reliably.*
+
+*What simulation cannot validate: joint friction behaviour, actual sensor noise from the Astra camera, gripper contact forces, and hand-eye calibration accuracy on the physical arm. Those require the real hardware, which is why they're explicitly listed as FYP 2 tasks.*
+
+*The motion planning algorithm — RRTConnect via OMPL — is hardware-agnostic. What will change robot-to-robot is tuning: PID gains, collision safety margins, velocity limits. The algorithm stays the same. Simulation proves the architecture works; hardware integration tunes the parameters."*
 
 ---
 
 ## QUICK-REFERENCE CHEAT SHEET
 
-| Attack | One-liner Response |
+| Attack | One-liner |
 |---|---|
-| Why Waterfall not Agile? | "Requirements are fixed by FFV-26. Phases don't interact — masks must exist before analysis modules can run. No sprint crosses that dependency." |
-| Why not CNN end-to-end? | "DL for perception, classical CV for measurement. The standard specifies numbers, not labels." |
-| Why YOLO not Mask R-CNN? | "mAP@50=0.953 on my data; Mask R-CNN is 5× slower and violates cycle time NFR." |
-| 1400 images too small? | "Transfer learning + heavy augmentation + mAP=0.953 on held-out test proves generalisation." |
-| Why RMS not polynomial/Menger? | "Standard asks for a global ratio (mm/10cm), not a local curvature profile. Kashyap confirms RMS p<0.001." |
-| Jagged mask corrupts RMS? | "10 noisy pixels in 300-pixel spine → +2% RMS change. Same noise → +50% max deviation change." |
-| Why HSV not CIELAB? | "70° hue separation; Nuraini needed two spaces for six stages 10–20° apart. HSV is sufficient and simpler." |
-| HSV thresholds arbitrary? | "Derived from OpenCV gamut geometry. Grade % thresholds are conservative placeholders for FYP 2 calibration." |
-| Why OBB not classifier? | "Classifier gives a label. Standard specifies cm. Label has no path to centimetres." |
-| Why OBB not segmentation? | "Segmentation produces pixel fractions. Standard specifies cm and cm². OBB major axis gives cm directly." |
-| You contradicted yourself (switch)? | "Original design imported colour thresholds into defect clause. FFV-26's defect clause specifies cm, not %. Switch corrects a unit error, not the methodology." |
+| Why Waterfall not Agile? | "Requirements are fixed by FFV-26. Each phase depends on the previous. I iterate within phases, not across exit gates." |
+| Waterfall but you revisited modules? | "Within-phase iteration is normal engineering. Cross-phase backtracking is what Waterfall prevents — and that's where the cascade cost is too high." |
+| Why not CNN end-to-end? | "DL for perception, classical CV for measurement. The standard specifies numbers, not labels — and the pipeline generates labelled data to train an ML model later." |
+| Why YOLO not Mask R-CNN? | "mAP 0.953 on my data. Mask R-CNN is 25× slower — violates my 15-second NFR before I start." |
+| 1,400 images too small? | "Transfer learning + heavy augmentation + 0.953 on a held-out test split. The result proves generalisation." |
+| Why RMS not polynomial/Menger? | "Standard asks for a global ratio, not a curvature profile. Kashyap 2022 confirms RMS p<0.001." |
+| Why that derived metric? Is it justified? | "FFV-26 specifies mm deviation over 10cm — a deflection ratio, not point curvature. RMS/chord operationalises that directly. Mathematical curvature (kappa) answers where the bend is; RMS answers how much overall — which is what the standard asks." |
+| Jagged mask corrupts RMS? | "10 noisy pixels in 300-point spine → +2% RMS change. If closing isn't enough, Savitzky-Golay on the spine is a one-line fix." |
+| Why HSV not CIELAB? | "70° hue separation. Nuraini needed two colour spaces for stages only 10–20° apart. My task is much simpler." |
+| How to calibrate HSV? | "Grey reference card at startup for white-balance normalisation. Threshold refinement on 50–100 real cucumbers in FYP 2." |
+| Why OBB not classifier? | "Classifier gives a label. Standard specifies centimetres. A label has no path to centimetres." |
+| Why OBB not segmentation? | "Standard specifies cm and cm². OBB major axis gives cm directly at lower compute cost. Segmentation adds weight with no benefit." |
+| You contradicted yourself (switch)? | "Original design imported colour thresholds into the defect clause. FFV-26's defect clause specifies cm, not %. The switch corrects a unit error, not the methodology." |
 | Defect model is a stub? | "Architecture complete and verified. Model weights deferred for annotation quality — FYP 2 deliverable." |
-| 15s is commercially slow? | "Proof-of-concept. Grading accuracy and throughput are decoupled. Throughput = hardware swap." |
-| Only simulated robot? | "Simulation validates logic. Three specific physical challenges (hand-eye calibration, gripper tuning, IR noise) are named and scoped to FYP 2." |
-| Thresholds not validated? | "Implementation is geometrically sound. Calibration against human-graded samples is the FYP 2 milestone." |
-| Grading accuracy unmeasured? | "Proof-of-concept scope. mAP=0.953 segmentation is the critical upstream proxy. Full evaluation is FYP 2." |
+| Can it scale to other species? | "Architecture is species-agnostic. Swap segmentation weights, recalibrate thresholds. No re-engineering needed." |
+| 15 s is commercially slow? | "Proof-of-concept. Grading accuracy and throughput are decoupled. Throughput is a hardware replacement problem." |
+| Only simulated robot? | "Simulation validates logic. Three physical challenges — hand-eye calibration, gripper tuning, IR depth noise — are named and scoped to FYP 2." |
+| Thresholds not validated? | "Geometrically derived from FFV-26. Calibration against human-graded samples is the FYP 2 milestone." |
+| Grading accuracy unmeasured? | "Proof-of-concept scope. mAP 0.953 segmentation is the critical upstream proxy. Full evaluation is FYP 2." |
+| Nuraini extracted features + classifier, why not you? | "Nuraini's goal was a category. My standard requires a percentage. A classifier outputs a label — no path to '7.3% yellowing.' I measure directly." |
+| Why not colour spaces for defects? | "Scars have no colour signature — same green as healthy skin. Colour blobs don't give instance dimensions. OBB detects the pattern and gives cm directly." |
+| How do defects appear in colour analysis? | "They don't contaminate it. Brown rots fall outside both green and yellow HSV ranges. Scars register as green. The two modules are independent overlays." |
+| Why only YOLO? | "Consistency — one framework for both tasks. Evidence — Liu et al. 2025 validated YOLOv11 on cucumbers specifically. YOLO-seg and YOLO-obb cover both needs." |
+| Single annotator bias? | "Low-ambiguity task — cucumber vs background is unambiguous. 0.953 on held-out test proves label consistency. Inter-annotator study is FYP 2." |
+| Train/val/test split? | "70/20/10 split. Test set held out completely. 0.953 mAP is from the test set, not validation. Augmentation on training only." |
+| 3% threshold, standard says 10%? | "Standard specifies max deviation. My metric is RMS, which is ~73% of max deviation for a parabolic curve. 3% RMS is conservative — stricter than the equivalent of the standard's limit." |
+| 5%/20% vs standard's 10%/33%? | "Camera only sees one face — visible 5% approximates total 10% once the underside is included. Conservative = food-safe direction." |
+| Only one side of cucumber visible? | "FFV-26 visual inspection is also single-pass. Colour thresholds already compensate. Conveyor flip or second camera in FYP 2." |
+| Pixel-to-mm conversion unspecified? | "One-time calibration at setup with a reference card. Fixed working distance means fixed ratio. ~4% error from cucumber height variation — acceptable for FYP 1." |
+| No size grading? | "Scoped out of FYP 1. Infrastructure already exists — mask major axis + calibration factor gives length. FYP 2 addition." |
+| 15s NFR not measured? | "Budget decomposed: ~1s vision + ~2s ROS 2 + ~3s MoveIt + ~7s arm motion. Under 15s even at high estimates. Formal profiling is FYP 2." |
+| Sim-to-real gap? | "Simulation validates software architecture, not physical performance. Hardware-specific tuning (PID, collision margins) is a named FYP 2 task." |
 
 ---
 
-*Individual files in `docs/Viva_Defense/` contain extended mathematical derivations, worked examples, and literature-specific arguments for each topic.*
+*Extended mathematical derivations, worked examples, and literature-specific arguments are in `docs/Viva_Defense/`.*
