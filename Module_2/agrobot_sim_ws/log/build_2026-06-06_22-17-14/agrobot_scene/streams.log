@@ -1,0 +1,50 @@
+[0.467s] Invoking command in '/home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/src/agrobot_scene': PYTHONPATH=/home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages:${PYTHONPATH} /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py egg_info --egg-base ../../build/agrobot_scene build --build-base /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build install --record /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/install.log --single-version-externally-managed install_data
+[0.618s] running egg_info
+[0.619s] creating ../../build/agrobot_scene/agrobot_scene.egg-info
+[0.620s] writing ../../build/agrobot_scene/agrobot_scene.egg-info/PKG-INFO
+[0.620s] writing dependency_links to ../../build/agrobot_scene/agrobot_scene.egg-info/dependency_links.txt
+[0.620s] writing entry points to ../../build/agrobot_scene/agrobot_scene.egg-info/entry_points.txt
+[0.620s] writing requirements to ../../build/agrobot_scene/agrobot_scene.egg-info/requires.txt
+[0.620s] writing top-level names to ../../build/agrobot_scene/agrobot_scene.egg-info/top_level.txt
+[0.620s] writing manifest file '../../build/agrobot_scene/agrobot_scene.egg-info/SOURCES.txt'
+[0.621s] reading manifest file '../../build/agrobot_scene/agrobot_scene.egg-info/SOURCES.txt'
+[0.623s] writing manifest file '../../build/agrobot_scene/agrobot_scene.egg-info/SOURCES.txt'
+[0.623s] running build
+[0.623s] running build_py
+[0.623s] creating /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build
+[0.623s] creating /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib
+[0.623s] creating /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene
+[0.623s] copying agrobot_scene/reset.py -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene
+[0.623s] copying agrobot_scene/pick_place.py -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene
+[0.624s] copying agrobot_scene/attach_cucumber.py -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene
+[0.624s] copying agrobot_scene/scene_setup.py -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene
+[0.624s] copying agrobot_scene/__init__.py -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene
+[0.624s] running install
+[0.624s] running install_lib
+[0.624s] creating /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene
+[0.624s] copying /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene/reset.py -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene
+[0.624s] copying /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene/pick_place.py -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene
+[0.625s] copying /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene/attach_cucumber.py -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene
+[0.625s] copying /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene/scene_setup.py -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene
+[0.625s] copying /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene/__init__.py -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene
+[0.625s] byte-compiling /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene/reset.py to reset.cpython-310.pyc
+[0.626s] byte-compiling /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene/pick_place.py to pick_place.cpython-310.pyc
+[0.630s] byte-compiling /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene/attach_cucumber.py to attach_cucumber.cpython-310.pyc
+[0.631s] byte-compiling /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene/scene_setup.py to scene_setup.cpython-310.pyc
+[0.632s] byte-compiling /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene/__init__.py to __init__.cpython-310.pyc
+[0.632s] running install_data
+[0.632s] creating /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/share/ament_index
+[0.632s] creating /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/share/ament_index/resource_index
+[0.632s] creating /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/share/ament_index/resource_index/packages
+[0.632s] copying resource/agrobot_scene -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/share/ament_index/resource_index/packages
+[0.632s] copying package.xml -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/share/agrobot_scene
+[0.632s] running install_egg_info
+[0.633s] Copying ../../build/agrobot_scene/agrobot_scene.egg-info to /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene-0.0.1-py3.10.egg-info
+[0.634s] running install_scripts
+[0.647s] Installing attach_cucumber script to /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/agrobot_scene
+[0.647s] Installing detach_cucumber script to /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/agrobot_scene
+[0.647s] Installing pick_place script to /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/agrobot_scene
+[0.647s] Installing reset script to /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/agrobot_scene
+[0.647s] Installing scene_setup script to /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/agrobot_scene
+[0.648s] writing list of installed files to '/home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/install.log'
+[0.672s] Invoked command in '/home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/src/agrobot_scene' returned '0': PYTHONPATH=/home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages:${PYTHONPATH} /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py egg_info --egg-base ../../build/agrobot_scene build --build-base /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build install --record /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/install.log --single-version-externally-managed install_data

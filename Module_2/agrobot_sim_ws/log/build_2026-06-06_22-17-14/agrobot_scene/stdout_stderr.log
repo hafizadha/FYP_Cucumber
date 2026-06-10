@@ -1,0 +1,48 @@
+running egg_info
+creating ../../build/agrobot_scene/agrobot_scene.egg-info
+writing ../../build/agrobot_scene/agrobot_scene.egg-info/PKG-INFO
+writing dependency_links to ../../build/agrobot_scene/agrobot_scene.egg-info/dependency_links.txt
+writing entry points to ../../build/agrobot_scene/agrobot_scene.egg-info/entry_points.txt
+writing requirements to ../../build/agrobot_scene/agrobot_scene.egg-info/requires.txt
+writing top-level names to ../../build/agrobot_scene/agrobot_scene.egg-info/top_level.txt
+writing manifest file '../../build/agrobot_scene/agrobot_scene.egg-info/SOURCES.txt'
+reading manifest file '../../build/agrobot_scene/agrobot_scene.egg-info/SOURCES.txt'
+writing manifest file '../../build/agrobot_scene/agrobot_scene.egg-info/SOURCES.txt'
+running build
+running build_py
+creating /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build
+creating /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib
+creating /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene
+copying agrobot_scene/reset.py -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene
+copying agrobot_scene/pick_place.py -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene
+copying agrobot_scene/attach_cucumber.py -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene
+copying agrobot_scene/scene_setup.py -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene
+copying agrobot_scene/__init__.py -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene
+running install
+running install_lib
+creating /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene
+copying /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene/reset.py -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene
+copying /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene/pick_place.py -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene
+copying /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene/attach_cucumber.py -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene
+copying /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene/scene_setup.py -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene
+copying /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/build/lib/agrobot_scene/__init__.py -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene
+byte-compiling /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene/reset.py to reset.cpython-310.pyc
+byte-compiling /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene/pick_place.py to pick_place.cpython-310.pyc
+byte-compiling /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene/attach_cucumber.py to attach_cucumber.cpython-310.pyc
+byte-compiling /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene/scene_setup.py to scene_setup.cpython-310.pyc
+byte-compiling /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene/__init__.py to __init__.cpython-310.pyc
+running install_data
+creating /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/share/ament_index
+creating /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/share/ament_index/resource_index
+creating /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/share/ament_index/resource_index/packages
+copying resource/agrobot_scene -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/share/ament_index/resource_index/packages
+copying package.xml -> /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/share/agrobot_scene
+running install_egg_info
+Copying ../../build/agrobot_scene/agrobot_scene.egg-info to /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/python3.10/site-packages/agrobot_scene-0.0.1-py3.10.egg-info
+running install_scripts
+Installing attach_cucumber script to /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/agrobot_scene
+Installing detach_cucumber script to /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/agrobot_scene
+Installing pick_place script to /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/agrobot_scene
+Installing reset script to /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/agrobot_scene
+Installing scene_setup script to /home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/install/agrobot_scene/lib/agrobot_scene
+writing list of installed files to '/home/hafizadha/FYP_Cucumber/Module_2/agrobot_sim_ws/build/agrobot_scene/install.log'

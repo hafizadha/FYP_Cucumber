@@ -1,0 +1,79 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="agrobot">
+    <xacro:arg name="initial_positions_file" default="initial_positions.yaml" />
+    <xacro:arg name="use_gazebo" default="false" />
+
+    <!-- Arm: heavy STL collisions in normal URDF would crash Gazebo,
+         so we ship a parallel URDF with primitive-box collisions for sim. -->
+    <xacro:if value="$(arg use_gazebo)">
+        <xacro:include filename="$(find agrobot_description)/urdf/final_arm_gazebo.urdf" />
+    </xacro:if>
+    <xacro:unless value="$(arg use_gazebo)">
+        <xacro:include filename="$(find agrobot_description)/urdf/final_arm.urdf" />
+    </xacro:unless>
+
+    <!-- Pin base_link to world at table-top height so gravity doesn't drop the arm -->
+    <xacro:if value="$(arg use_gazebo)">
+        <link name="world"/>
+        <joint name="world_to_base" type="fixed">
+            <parent link="world"/>
+            <child link="base_link"/>
+            <origin xyz="0 0 0.75" rpy="0 0 0"/>
+        </joint>
+    </xacro:if>
+
+    <!-- Import control_xacro -->
+    <xacro:include filename="agrobot.ros2_control.xacro" />
+
+    <xacro:agrobot_ros2_control
+        name="$(arg use_gazebo)Backend"
+        initial_positions_file="$(arg initial_positions_file)"
+        use_gazebo="$(arg use_gazebo)" />
+
+    <!-- Disable gravity for all arm links so joint positions hold at zero.
+         Without this, Gazebo's ODE solver applies gravity torques for the
+         10 physics steps between 100 Hz control ticks, causing joints to
+         drift before JTC issues the first trajectory command. -->
+    <xacro:if value="$(arg use_gazebo)">
+        <gazebo reference="base_link"><gravity>false</gravity></gazebo>
+        <gazebo reference="link_1"><gravity>false</gravity></gazebo>
+        <gazebo reference="link_2"><gravity>false</gravity></gazebo>
+        <gazebo reference="link_3"><gravity>false</gravity></gazebo>
+        <gazebo reference="link_4"><gravity>false</gravity></gazebo>
+        <gazebo reference="link_5"><gravity>false</gravity></gazebo>
+        <gazebo reference="tcp_link"><gravity>false</gravity></gazebo>
+        <gazebo reference="camera_link"><gravity>false</gravity></gazebo>
+        <gazebo reference="left_cutter_link"><gravity>false</gravity></gazebo>
+        <gazebo reference="right_cutter_link"><gravity>false</gravity></gazebo>
+        <gazebo reference="left_gripper_link">
+            <gravity>false</gravity>
+            <mu1>500.0</mu1>
+            <mu2>500.0</mu2>
+            <kp>1e8</kp>
+            <kd>1000.0</kd>
+            <maxVel>0.0</maxVel>
+            <minDepth>0.003</minDepth>
+        </gazebo>
+        <gazebo reference="right_gripper_link">
+            <gravity>false</gravity>
+            <mu1>500.0</mu1>
+            <mu2>500.0</mu2>
+            <kp>1e8</kp>
+            <kd>1000.0</kd>
+            <maxVel>0.0</maxVel>
+            <minDepth>0.003</minDepth>
+        </gazebo>
+    </xacro:if>
+
+    <!-- Gazebo bridge: loads ros2_controllers.yaml inside the simulator -->
+    <xacro:if value="$(arg use_gazebo)">
+        <gazebo>
+            <plugin filename="libgazebo_ros2_control.so" name="gazebo_ros2_control">
+                <parameters>$(find agrobot_moveit_config)/config/ros2_controllers.yaml</parameters>
+                <robot_param>robot_description</robot_param>
+                <robot_param_node>robot_state_publisher</robot_param_node>
+            </plugin>
+        </gazebo>
+    </xacro:if>
+
+</robot>

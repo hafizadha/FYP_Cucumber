@@ -1,0 +1,117 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="tank_base">
+
+  <!-- Tank body: 55cm x 40cm x 20cm box -->
+  <link name="tank_base_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.55 0.40 0.20"/>
+      </geometry>
+      <material name="dark_grey">
+        <color rgba="0.20 0.20 0.20 1.0"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.55 0.40 0.20"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="8.0"/>
+      <inertia ixx="0.15" ixy="0" ixz="0"
+               iyy="0.20" iyz="0"
+               izz="0.25"/>
+    </inertial>
+  </link>
+
+  <!-- Left front wheel -->
+  <link name="left_front_wheel">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.075" length="0.04"/></geometry>
+      <material name="tyre_black"><color rgba="0.08 0.08 0.08 1.0"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.075" length="0.04"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="0.4"/>
+      <inertia ixx="0.001" ixy="0" ixz="0" iyy="0.001" iyz="0" izz="0.001"/>
+    </inertial>
+  </link>
+  <joint name="left_front_wheel_joint" type="fixed">
+    <parent link="tank_base_link"/>
+    <child link="left_front_wheel"/>
+    <origin xyz="0.18 0.22 -0.075" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Right front wheel -->
+  <link name="right_front_wheel">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.075" length="0.04"/></geometry>
+      <material name="tyre_black"><color rgba="0.08 0.08 0.08 1.0"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.075" length="0.04"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="0.4"/>
+      <inertia ixx="0.001" ixy="0" ixz="0" iyy="0.001" iyz="0" izz="0.001"/>
+    </inertial>
+  </link>
+  <joint name="right_front_wheel_joint" type="fixed">
+    <parent link="tank_base_link"/>
+    <child link="right_front_wheel"/>
+    <origin xyz="0.18 -0.22 -0.075" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Left rear wheel -->
+  <link name="left_rear_wheel">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.075" length="0.04"/></geometry>
+      <material name="tyre_black"><color rgba="0.08 0.08 0.08 1.0"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.075" length="0.04"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="0.4"/>
+      <inertia ixx="0.001" ixy="0" ixz="0" iyy="0.001" iyz="0" izz="0.001"/>
+    </inertial>
+  </link>
+  <joint name="left_rear_wheel_joint" type="fixed">
+    <parent link="tank_base_link"/>
+    <child link="left_rear_wheel"/>
+    <origin xyz="-0.18 0.22 -0.075" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Right rear wheel -->
+  <link name="right_rear_wheel">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.075" length="0.04"/></geometry>
+      <material name="tyre_black"><color rgba="0.08 0.08 0.08 1.0"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.075" length="0.04"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="0.4"/>
+      <inertia ixx="0.001" ixy="0" ixz="0" iyy="0.001" iyz="0" izz="0.001"/>
+    </inertial>
+  </link>
+  <joint name="right_rear_wheel_joint" type="fixed">
+    <parent link="tank_base_link"/>
+    <child link="right_rear_wheel"/>
+    <origin xyz="-0.18 -0.22 -0.075" rpy="0 0 0"/>
+  </joint>
+
+</robot>
