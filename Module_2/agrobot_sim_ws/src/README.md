@@ -39,7 +39,7 @@ Handles how the arm plans and executes collision-free motions.
 ## 📦 `agrobot_arm_path_planning`
 
 The **arm motion-control** package (C++). Programs the arm to move using
-MoveIt's `MoveGroupInterface`. *(Symlinked in from the AgroBot workspace at `/home/hafizadha/FYP/CocoaBot/cocoabot_ws`.)*
+MoveIt's `MoveGroupInterface`.
 
 Defines and executes motions for the three planning groups — `arm_group`,
 `gripper_group`, and `cutter_group`.

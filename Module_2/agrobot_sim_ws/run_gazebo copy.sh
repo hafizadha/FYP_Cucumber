@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Launch the full Gazebo + MoveIt + RViz simulation (RUN_GUIDE Option 2).
-#
-# Kills any stale Gazebo / MoveIt / RViz processes from a previous run, then
-# sources ROS 2 Humble and this workspace, and launches gazebo.launch.py.
 
 set -e
 
