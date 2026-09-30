@@ -1,19 +1,23 @@
 from pathlib import Path
+import sys
+
 from ultralytics import YOLO
 
-ROOT = Path(__file__).parent.parent 
-DATA_YAML = ROOT / "dataset" / "cucumber_images" / "data.yaml"
-BEST_WEIGHTS = ROOT / "model_weights" / "cucumber_seg" / "weights" / "best.pt"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from config import load_config
+
+CFG = load_config()
 
 
 def main() -> None:
-    if not BEST_WEIGHTS.exists():
-        raise FileNotFoundError(f"No weights found at: {BEST_WEIGHTS}")
+    weights = CFG.paths.cucumber_seg
+    if not weights.exists():
+        raise FileNotFoundError(f"No weights found at: {weights}")
 
-    model = YOLO(str(BEST_WEIGHTS))
+    model = YOLO(str(weights))
 
     metrics = model.val(
-        data=str(DATA_YAML),
+        data=str(CFG.training.cucumber_dataset),
         split="test",
         imgsz=960,
         batch=8,

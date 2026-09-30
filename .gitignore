@@ -22,3 +22,8 @@ Module_1/images/output/dashboard_rois/
 Module_1/tests/
 dump/
 Module_1/ai_training/dataset/
+Module_1/ai_training/images/output/
+
+
+*.txt
+

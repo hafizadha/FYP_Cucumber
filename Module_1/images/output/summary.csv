@@ -1,5 +1,10 @@
-image,cuke_idx,confidence,grade,flags,curvature_ratio,curvature_cat,color_yellow_pct,color_pale_pct,color_cat,defects_rots_pct,defects_scars_pct,defects_cat,roi
-AWAY152R.jpg,0,0.938,C,,0.3967,CROOKED,0.0325,0.0561,DARK_GREEN,0.0,0.0,NONE,AWAY152R_cuke00_conf0.94.png
-AWAY191.jpg,0,0.9441,B,,0.1132,SLIGHTLY_CROOKED,0.0249,0.1437,GREEN,0.0,0.0,NONE,AWAY191_cuke00_conf0.94.png
-scars (76).jpg,0,0.8969,B,,0.029,STRAIGHT,0.162,0.0407,YELLOWING,0.0,0.0,NONE,scars (76)_cuke00_conf0.90.png
-scars (76).jpg,1,0.8903,B,,0.0062,STRAIGHT,0.2923,0.0597,YELLOWING,0.0,0.0,NONE,scars (76)_cuke01_conf0.89.png
+image,cuke_idx,confidence,grade,flags,curvature_ratio,curvature_cat,spine_length_px,color_grade,green_pct,yellow_pct,glare_pct,defects_cat,rot_pct,scar_pct,roi
+1upo9uyj4t9z.jpg,0,0.951,C,,0.2777,CROOKED,2839.4,A,100.0,0.0,0.361,NONE,0.0,0.44,1upo9uyj4t9z_cuke00_conf0.95.png
+Untitled.jpeg,0,0.9342,A,,0.0217,STRAIGHT,888.5,A,97.983,2.017,1.954,NONE,0.0,0.68,Untitled_cuke00_conf0.93.png
+crooked.jpeg,0,0.9608,B,,0.1275,SLIGHTLY_CROOKED,360.1,A,99.996,0.004,0.938,NONE,0.0,0.0,crooked_cuke00_conf0.96.png
+crooked2.jpeg,0,0.9644,C,,0.4251,CROOKED,372.8,A,99.894,0.106,0.078,SEVERE,16.602,0.0,crooked2_cuke00_conf0.96.png
+cuke.jpeg,0,0.95,B,,0.0073,STRAIGHT,392.4,B,92.426,7.574,0.508,NONE,0.0,0.0,cuke_cuke00_conf0.95.png
+jshaped.jpeg,0,0.945,C,,0.2817,CROOKED,444.3,A,100.0,0.0,0.204,NONE,0.0,0.0,jshaped_cuke00_conf0.95.png
+new.jpeg,0,0.9697,C,,0.3094,CROOKED,578.6,C,11.03,88.97,0.0,NONE,0.0,0.0,new_cuke00_conf0.97.png
+sample.png,0,0.9234,B,,0.0712,SLIGHTLY_CROOKED,288.0,A,100.0,0.0,0.11,NONE,0.0,0.0,sample_cuke00_conf0.92.png
+sample2.png,0,0.954,A,,0.0373,STRAIGHT,311.1,A,99.976,0.024,1.355,NONE,0.0,0.0,sample2_cuke00_conf0.95.png

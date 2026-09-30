@@ -12,10 +12,13 @@ import supervision as sv
 from ultralytics import YOLO
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from config import load_config
 from curvature_analysis import analyze_mask
+from mask_utils import clean_mask
 
-WEIGHTS_PATH = Path(__file__).resolve().parents[2] / "model_weights/cucumber_seg/weights/best.pt"
-SAVE_DIR = Path("../images/output/webcam")
+CFG = load_config()
+WEIGHTS_PATH = CFG.paths.cucumber_seg
+SAVE_DIR = CFG.paths.output_dir / "webcam"
 ANALYSIS_EVERY_N = 15
 
 # --- Background Processing Setup ---
@@ -48,7 +51,7 @@ def draw_overlays(frame, detections, best_idx, crop):
             f"Cat: {latest_metrics.category}",
             f"RMS/L: {latest_metrics.ratio * 100:.2f}%",
             f"RMS: {latest_metrics.rms:.1f}px",
-            f"Chord: {latest_metrics.chord:.1f}px"
+            f"Length: {latest_metrics.spine_length:.1f}px"
         ]
         
         for i, line in enumerate(lines):
@@ -105,13 +108,16 @@ def main():
             if frame_idx % ANALYSIS_EVERY_N == 0:
                 xyxy = dets.xyxy[best_idx]
                 crop_bgr = sv.crop_image(image=frame, xyxy=xyxy)
-                crop_mask = sv.crop_image(image=dets.mask[best_idx].astype(np.uint8), xyxy=xyxy)
-                
+                crop_mask = clean_mask(
+                    sv.crop_image(image=dets.mask[best_idx].astype(np.uint8), xyxy=xyxy)
+                    .astype(bool)
+                )
+
                 last_crop = crop_bgr.copy()
-                last_crop[crop_mask == 0] = 0  # Blackout background
-                
+                last_crop[~crop_mask] = 0  # Blackout background
+
                 try: 
-                    analysis_queue.put_nowait((crop_bgr.copy(), crop_mask.astype(bool)))
+                    analysis_queue.put_nowait((crop_bgr.copy(), crop_mask))
                 except queue.Full: 
                     pass # Drop frame if worker is busy
 

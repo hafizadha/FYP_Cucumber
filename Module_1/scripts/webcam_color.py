@@ -11,11 +11,13 @@ import numpy as np
 import supervision as sv
 from ultralytics import YOLO
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from config import load_config
 from color_analysis import grade_cucumber, _hue_zone_overlay
 
-WEIGHTS_PATH = Path(__file__).resolve().parents[2] / "model_weights/cucumber_seg/weights/best.pt"
-SAVE_DIR = Path("../images/output/webcam_color")
+CFG = load_config()
+WEIGHTS_PATH = CFG.paths.cucumber_seg
+SAVE_DIR = CFG.paths.output_dir / "webcam_color"
 ANALYSIS_EVERY_N = 15
 
 # --- Background Processing Setup ---
@@ -66,7 +68,7 @@ def draw_overlays(frame, detections, best_idx, crop):
             f"Grade: {grade}",
             f"Green: {latest_metrics['green_pct']:.2f}%",
             f"Yellow: {latest_metrics['yellow_pct']:.2f}%",
-            f"Glare: {latest_metrics['unreliable_pct']:.2f}%",
+            f"Glare: {latest_metrics['glare_pct']:.2f}%",
         ]
 
         for i, line in enumerate(lines):

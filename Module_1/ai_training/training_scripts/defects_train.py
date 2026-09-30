@@ -1,32 +1,35 @@
 from pathlib import Path
+import sys
+
 from ultralytics import YOLO
 
-ROOT = Path(__file__).parent.parent  # Module_1/ai_training/
-DATA_YAML = ROOT / "dataset" / "defects_images" / "data.yaml"
-RUNS_DIR = ROOT / "model_weights"
-RUN_NAME = "defects_det"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from config import load_config
+
+CFG = load_config()
 
 
 def main() -> None:
-    last_checkpoint = RUNS_DIR / RUN_NAME / "weights" / "last.pt"
+    t = CFG.training
+    last_checkpoint = t.project_dir / t.defects_run / "weights" / "last.pt"
 
     if last_checkpoint.exists():
         model = YOLO(str(last_checkpoint))
         model.train(resume=True)
     else:
-        model = YOLO("yolo11s.pt")
+        model = YOLO(t.defects_base)  # segmentation base (matches defect_seg.pt)
 
         model.train(
-            data=str(DATA_YAML),
-            project=str(RUNS_DIR),
-            name=RUN_NAME,
+            data=str(t.defects_dataset),
+            project=str(t.project_dir),
+            name=t.defects_run,
 
             # Training parameters
             epochs=250,
             imgsz=1024,
             batch=8,
             patience=40,
-            device='cpu',
+            device=0,
             workers=4,
             seed=0,
             plots=True,
@@ -34,6 +37,8 @@ def main() -> None:
 
             # Augmentation parameters
             close_mosaic=20,
+            mask_ratio=2,
+            overlap_mask=False,
             copy_paste=0.3,
             mixup=0.15,
             hsv_h=0.015,

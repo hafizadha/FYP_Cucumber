@@ -1,25 +1,28 @@
 from pathlib import Path
+import sys
+
 from ultralytics import YOLO
 
-ROOT = Path(__file__).parent.parent  # Module_1/ai_training/
-DATA_YAML = ROOT / "dataset" / "cucumber_images" / "data.yaml"
-RUNS_DIR = ROOT / "model_weights"
-RUN_NAME = "cucumber_seg"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from config import load_config
+
+CFG = load_config()
 
 
 def main() -> None:
-    last_checkpoint = RUNS_DIR / RUN_NAME / "weights" / "last.pt"
+    t = CFG.training
+    last_checkpoint = t.project_dir / t.cucumber_run / "weights" / "last.pt"
 
     if last_checkpoint.exists():
         model = YOLO(str(last_checkpoint))
         model.train(resume=True)
     else:
-        model = YOLO("yolo11s-seg.pt")
+        model = YOLO(t.cucumber_base)
 
         model.train(
-            data=str(DATA_YAML),
-            project=str(RUNS_DIR),
-            name=RUN_NAME,
+            data=str(t.cucumber_dataset),
+            project=str(t.project_dir),
+            name=t.cucumber_run,
 
             # Training parameters
             epochs=250,
