@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""
+Bring up the Orbbec Astra/Gemini camera driver (PLAN.md Week 1).
+
+Wraps ``orbbec_camera``'s ``gemini.launch.xml`` and exposes the arguments that
+matter for the grading pipeline. Expected topics (namespace ``camera_name``):
+
+  * /camera/color/image_raw
+  * /camera/depth/image_raw
+  * /camera/color/camera_info
+  * TF: camera_link -> ... -> camera_color_optical_frame
+"""
+from __future__ import annotations
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.launch_description_sources import FrontendLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+
+
+def generate_launch_description() -> LaunchDescription:
+    orbbec_share = get_package_share_directory("orbbec_camera")
+    camera_xml = PathJoinSubstitution(
+        [orbbec_share, "launch", "gemini.launch.xml"]
+    )
+
+    args = [
+        DeclareLaunchArgument("camera_name", default_value="camera"),
+        DeclareLaunchArgument("serial_number", default_value=""),
+        DeclareLaunchArgument("depth_registration", default_value="false"),
+        DeclareLaunchArgument("enable_point_cloud", default_value="false"),
+        DeclareLaunchArgument("color_width", default_value="640"),
+        DeclareLaunchArgument("color_height", default_value="480"),
+        DeclareLaunchArgument("color_fps", default_value="30"),
+        DeclareLaunchArgument("depth_width", default_value="640"),
+        DeclareLaunchArgument("depth_height", default_value="400"),
+        DeclareLaunchArgument("depth_fps", default_value="30"),
+        DeclareLaunchArgument("publish_tf", default_value="true"),
+        DeclareLaunchArgument("tf_publish_rate", default_value="10.0"),
+    ]
+
+    camera = IncludeLaunchDescription(
+        FrontendLaunchDescriptionSource(camera_xml),
+        launch_arguments={
+            "camera_name": LaunchConfiguration("camera_name"),
+            "serial_number": LaunchConfiguration("serial_number"),
+            "depth_registration": LaunchConfiguration("depth_registration"),
+            "enable_point_cloud": LaunchConfiguration("enable_point_cloud"),
+            "color_width": LaunchConfiguration("color_width"),
+            "color_height": LaunchConfiguration("color_height"),
+            "color_fps": LaunchConfiguration("color_fps"),
+            "depth_width": LaunchConfiguration("depth_width"),
+            "depth_height": LaunchConfiguration("depth_height"),
+            "depth_fps": LaunchConfiguration("depth_fps"),
+            "publish_tf": LaunchConfiguration("publish_tf"),
+            "tf_publish_rate": LaunchConfiguration("tf_publish_rate"),
+        }.items(),
+    )
+
+    return LaunchDescription(args + [camera])

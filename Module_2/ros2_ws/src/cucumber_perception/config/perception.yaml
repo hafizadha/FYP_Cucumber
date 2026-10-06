@@ -1,0 +1,30 @@
+# cucumber_perception — node configuration (Week 1).
+#
+# Override any of these from the command line, e.g.:
+#   ros2 run cucumber_perception cucumber_seg_node --ros-args \
+#       -p conf:=0.6 -p color_topic:=/camera/color/image_raw
+
+/cucumber_seg_node:
+  ros__parameters:
+    # Input: orbbec gemini colour stream (see PLAN.md topic contract).
+    color_topic: /camera/color/image_raw
+
+    # Empty => resolve Module_1/ai_training/model_weights/cuke_seg.pt
+    # via Module_1/config.yaml. Set an absolute path to override.
+    weights: ""
+
+    # Inference (mirrors Module_1/config.yaml -> inference).
+    imgsz: 1024
+    conf: 0.8
+    iou: 0.7
+    retina_masks: true
+
+    # Detection cadence (PLAN.md stability gate ~10 fps).
+    process_rate_hz: 10.0
+
+    # "" => auto (CUDA if available, else CPU).
+    device: ""
+
+    # Payload size controls.
+    publish_mask: true
+    publish_roi: true

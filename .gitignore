@@ -17,12 +17,22 @@ __pycache__/
 *.db
 *.db-journal
 Module_1/images/output/dashboard_rois/
+Log/
+OBSensor.INFO
 
 # ── Staging / work-in-progress ────────────────────────────────────────────────
 Module_1/tests/
 dump/
 Module_1/ai_training/dataset/
 Module_1/ai_training/images/output/
+
+# ── Module 2 ROS 2 workspaces — build artefacts ───────────────────────────────
+Module_2/ros2_ws/build/
+Module_2/ros2_ws/install/
+Module_2/ros2_ws/log/
+Module_2/agrobot_sim_ws/build/
+Module_2/agrobot_sim_ws/install/
+Module_2/agrobot_sim_ws/log/
 
 
 *.txt

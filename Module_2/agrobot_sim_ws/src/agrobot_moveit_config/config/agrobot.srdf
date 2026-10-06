@@ -35,6 +35,16 @@
         <joint name="tcp_joint" value="0"/>
     </group_state>
     
+    <!-- Scanning pose: arm points the camera at the tray (j2=62, j3=-69, j4=-65 deg). -->
+    <group_state name="scanning" group="arm_group">
+        <joint name="joint_1" value="0"/>
+        <joint name="joint_2" value="1.0821"/>
+        <joint name="joint_3" value="-1.2043"/>
+        <joint name="joint_4" value="-1.1345"/>
+        <joint name="joint_5" value="0"/>
+        <joint name="tcp_joint" value="0"/>
+    </group_state>
+
     <group_state name="grading" group="arm_group">
         <joint name="joint_1" value="0"/>
         <joint name="joint_2" value="2.0420"/>

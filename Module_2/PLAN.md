@@ -49,7 +49,7 @@ Agent reference / working checklist. 7-week plan, 3–4 working days per week.
 ## Node responsibilities
 
 ```
-camera driver (astra_ros2 / usb_cam)
+camera driver (orbbec_camera gemini.launch.xml / usb_cam fallback)
         │ /camera/color + /camera/depth + camera_info
         ▼
 ┌─ cucumber_perception ──────────────────────────────────────────┐
@@ -134,12 +134,29 @@ Pick-pose path: **pixel + depth → camera_optical 3D → base_link 3D (TF looku
 
 ## Week 1 (3 days) — Camera bring-up + first CV node
 
-- [ ] Install/verify camera driver (`astra_ros2` for Astra Pro, `usb_cam` fallback).
-- [ ] Confirm topics: `/camera/color/image_raw`, `/camera/depth/image_raw`, `/camera/color/camera_info`.
-- [ ] Confirm TF `camera_link → …_optical` exists (add static publisher if missing).
-- [ ] Create new `ros2_ws`; scaffold `cucumber_msgs` (CucumberDetection, GradeResult, CurvatureResult, ColourResult, DefectResult, Depth3DResult).
-- [ ] Colcon build passes.
-- [ ] `cucumber_perception` node v1: subscribe `Image`, run YOLOv11-seg, **keep single highest-confidence instance**, publish detection + annotated `vis_frame`.
+- [x] Install/verify camera driver. **Device is an Orbbec Gemini / Gemini Max**
+      (`2bc5:0614` depth + `2bc5:0511` RGB) → use `gemini.launch.xml`, **not**
+      `astra.launch.xml` (the Astra launch requests 640x480 depth/IR modes this
+      device rejects).
+- [x] Confirm topics: `/camera/color/image_raw`, `/camera/depth/image_raw`,
+      `/camera/color/camera_info`, `/camera/depth/camera_info`.
+- [x] Confirm **factory intrinsics valid — no checkerboard/calibration needed**
+      (validated at 640x480): colour `fx=fy=453.85, cx=327.15, cy=239.83`,
+      `D=[0.0497,-0.073,0,0,0]`; depth same `K`, `D=0`. Colour stream is
+      **`rgb8`** (RGB order, not BGR).
+- [x] Confirm TF `camera_link → …_optical`. Driver publishes on **`/tf`**
+      (dynamic while `tf_publish_rate>0`), **not `/tf_static`**.
+- [x] Create new `ros2_ws`; scaffold `cucumber_msgs` (CucumberDetection, GradeResult, CurvatureResult, ColourResult, DefectResult, Depth3DResult).
+- [x] Colcon build passes.
+- [x] `cucumber_perception` node v1: subscribe `Image`, run YOLOv11-seg, **keep single highest-confidence instance**, publish detection + annotated `vis_frame`.
+- [x] Harden `scripts/verify_camera.sh`: topics, rates, encodings, dimensions,
+      `camera_info` (NaN check), and TF on **both** `/tf` and `/tf_static`
+      (auto-detects the root frame).
+
+**Calibration decision (Week 1):** factory intrinsics trusted; geometric
+calibration deferred. Colour-specific calibration (grey/white reference card)
+folded into the FYP 2 empirical threshold work, not here. Known driver quirks
+documented in `Module_2/ros2_ws/README.md` §6.
 
 **Done:** live single-instance detections visible in RViz / `rqt_image_view`.
 
@@ -188,7 +205,10 @@ Pick-pose path: **pixel + depth → camera_optical 3D → base_link 3D (TF looku
 
 ## Week 5 (3–4 days) — Hand-eye calibration + physical arm
 
-- [ ] Hand-eye calibration (checkerboard, multiple arm poses).
+- [ ] Hand-eye calibration (checkerboard, multiple arm poses). Alternative if no
+      checkerboard: a ChArUco/circle-grid target, an ArUco tracker
+      (`easy_handeye2`), or point-pair registration using depth-derived 3D
+      points vs robot base points (RGB-D shortcut).
 - [ ] Refine `camera_link → optical` / `base → camera` transform; publish as static TF.
 - [ ] Bridge to physical robot driver (`robot_hw_node`, serial/CAN).
 - [ ] Set grading-pose joints (user-provided) in `sort_controller` config.

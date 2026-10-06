@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Move the arm to a start pose when the launch starts and back to rest when it stops.
+
+Startup
+    Plans + executes to ``start_pose`` (default ``scanning``) through MoveIt.
+
+Shutdown
+    Sends a direct JointTrajectory to the arm controller to reach ``stop_pose``
+    (default ``rest``). Going straight to the controller (no MoveIt planning)
+    makes the return fast and independent of ``move_group`` during shutdown.
+
+Poses (degrees -> radians, tcp_joint = 0):
+    scanning : joint_1=0, joint_2=62, joint_3=-69, joint_4=-65, joint_5=0
+    rest     : all zeros
+"""
+from __future__ import annotations
+
+import math
+import signal
+import threading
+
+import builtin_interfaces.msg
+import rclpy
+from rclpy.action import ActionClient
+from rclpy.node import Node
+from rclpy.signals import SignalHandlerOptions
+
+from control_msgs.action import FollowJointTrajectory
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
+
+from moveit_msgs.action import MoveGroup
+from moveit_msgs.msg import (
+    Constraints,
+    JointConstraint,
+    MotionPlanRequest,
+    PlanningOptions,
+)
+
+ARM_JOINTS = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "tcp_joint"]
+ARM_CONTROLLER_ACTION = "/arm_group_controller/follow_joint_trajectory"
+
+
+def _d2r(*degrees: float) -> list[float]:
+    return [math.radians(d) for d in degrees]
+
+
+POSES = {
+    "rest": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    "scanning": _d2r(0.0, 62.0, -69.0, -65.0, 0.0, 0.0),
+}
+
+
+class ArmHome(Node):
+    def __init__(self) -> None:
+        super().__init__("arm_home")
+        self.declare_parameter("start_pose", "scanning")
+        self.declare_parameter("stop_pose", "rest")
+        self.declare_parameter("velocity_scaling", 0.3)
+        self.declare_parameter("accel_scaling", 0.3)
+        self.declare_parameter("stop_duration", 2.0)
+
+        self._start_pose = str(self.get_parameter("start_pose").value)
+        self._stop_pose = str(self.get_parameter("stop_pose").value)
+        self._vel = float(self.get_parameter("velocity_scaling").value)
+        self._acc = float(self.get_parameter("accel_scaling").value)
+        self._stop_dur = float(self.get_parameter("stop_duration").value)
+
+        self._move = ActionClient(self, MoveGroup, "/move_action")
+        self._arm_jtc = ActionClient(self, FollowJointTrajectory, ARM_CONTROLLER_ACTION)
+        self._at_start = False
+
+    # ── startup: MoveIt plan + execute ────────────────────────────────────────
+    def move_via_moveit(self, pose: str, timeout: float = 90.0) -> bool:
+        values = POSES[pose]
+        if not self._move.wait_for_server(timeout_sec=timeout):
+            self.get_logger().error("MoveIt /move_action unavailable")
+            return False
+
+        goal = MoveGroup.Goal()
+        req = MotionPlanRequest()
+        req.group_name = "arm_group"
+        req.num_planning_attempts = 10
+        req.allowed_planning_time = 5.0
+        req.max_velocity_scaling_factor = self._vel
+        req.max_acceleration_scaling_factor = self._acc
+        constraints = Constraints()
+        for name, value in zip(ARM_JOINTS, values):
+            jc = JointConstraint()
+            jc.joint_name = name
+            jc.position = float(value)
+            jc.tolerance_above = 0.01
+            jc.tolerance_below = 0.01
+            jc.weight = 1.0
+            constraints.joint_constraints.append(jc)
+        req.goal_constraints.append(constraints)
+        opts = PlanningOptions()
+        opts.plan_only = False
+        opts.replan = True
+        opts.replan_attempts = 3
+        goal.request = req
+        goal.planning_options = opts
+
+        fut = self._move.send_goal_async(goal)
+        rclpy.spin_until_future_complete(self, fut)
+        handle = fut.result()
+        if handle is None or not handle.accepted:
+            self.get_logger().error("MoveIt goal rejected")
+            return False
+        res = handle.get_result_async()
+        rclpy.spin_until_future_complete(self, res)
+        code = res.result().result.error_code.val
+        ok = code == 1
+        self.get_logger().info(f"[{pose}] MoveIt {'done' if ok else f'failed ({code})'}")
+        return ok
+
+    # ── shutdown: direct controller trajectory (no planning) ──────────────────
+    def move_via_jtc(self, pose: str, timeout: float = 3.0) -> bool:
+        values = POSES[pose]
+        if not self._arm_jtc.wait_for_server(timeout_sec=timeout):
+            self.get_logger().warn("arm controller unavailable; falling back to MoveIt")
+            return self.move_via_moveit(pose, timeout=2.0)
+
+        goal = FollowJointTrajectory.Goal()
+        traj = JointTrajectory()
+        traj.joint_names = ARM_JOINTS
+        pt = JointTrajectoryPoint()
+        pt.positions = [float(v) for v in values]
+        sec = int(self._stop_dur)
+        pt.time_from_start = builtin_interfaces.msg.Duration(
+            sec=sec, nanosec=int((self._stop_dur - sec) * 1e9)
+        )
+        traj.points = [pt]
+        goal.trajectory = traj
+
+        fut = self._arm_jtc.send_goal_async(goal)
+        rclpy.spin_until_future_complete(self, fut)
+        handle = fut.result()
+        if handle is None or not handle.accepted:
+            self.get_logger().warn("arm controller goal rejected")
+            return False
+        res = handle.get_result_async()
+        rclpy.spin_until_future_complete(self, res)
+        code = res.result().result.error_code
+        ok = code == FollowJointTrajectory.Result.SUCCESSFUL
+        self.get_logger().info(f"[{pose}] arm controller {'done' if ok else f'failed ({code})'}")
+        return ok
+
+
+def main() -> None:
+    # Install our own signal handler so shutdown can move the arm before exiting.
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+    node = ArmHome()
+    stop = threading.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: stop.set())
+
+    if node._start_pose in POSES:
+        node.get_logger().info(f"startup: moving to '{node._start_pose}'")
+        node._at_start = node.move_via_moveit(node._start_pose)
+    else:
+        node.get_logger().error(f"unknown start_pose '{node._start_pose}'")
+
+    while rclpy.ok() and not stop.is_set():
+        rclpy.spin_once(node, timeout_sec=0.1)
+
+    if node._at_start and node._stop_pose in POSES:
+        node.get_logger().info(f"shutdown: returning to '{node._stop_pose}'")
+        node.move_via_jtc(node._stop_pose)
+
+    node.destroy_node()
+    if rclpy.ok():
+        rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()
