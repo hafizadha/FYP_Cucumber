@@ -9,6 +9,11 @@
 # automatically (override with AGROBOT_WS=...). If it cannot be found the arm is
 # skipped and vision still runs (pass with_arm:=false to skip it explicitly).
 #
+# Real hardware: pass hardware:=true. This also needs ros_robot_controller +
+# ros_robot_controller_msgs; point HARDWARE_WS at that workspace (e.g. the
+# cocoabot workspace) so it is sourced automatically:
+#   HARDWARE_WS=/home/robotic/workspaces/cocoabot_ws ./run_module1.sh hardware:=true
+#
 # Then verify in another terminal:
 #   ./scripts/verify_camera.sh
 #   ros2 run cucumber_perception cucumber_seg_node --ros-args -p color_topic:=/camera/color/image_raw
@@ -36,6 +41,15 @@ if [[ -f "${AGROBOT_WS}/install/setup.bash" ]]; then
   source "${AGROBOT_WS}/install/setup.bash"
 else
   echo "[run_module1] WARNING: AgroBot workspace not found at ${AGROBOT_WS}; arm will be skipped."
+fi
+if [[ -n "${HARDWARE_WS:-}" ]]; then
+  if [[ -f "${HARDWARE_WS}/install/setup.bash" ]]; then
+    source "${HARDWARE_WS}/install/setup.bash"
+  elif [[ -f "${HARDWARE_WS}/setup.bash" ]]; then
+    source "${HARDWARE_WS}/setup.bash"
+  else
+    echo "[run_module1] WARNING: HARDWARE_WS set but no setup.bash found at ${HARDWARE_WS}."
+  fi
 fi
 source "${WS_DIR}/install/setup.bash"
 

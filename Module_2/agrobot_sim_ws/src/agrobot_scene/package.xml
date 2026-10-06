@@ -11,6 +11,12 @@
   <depend>geometry_msgs</depend>
   <depend>moveit_msgs</depend>
   <depend>shape_msgs</depend>
+  <depend>sensor_msgs</depend>
+
+  <!-- Real-hardware bridge (robot_hw). Sourced from the controller workspace
+       (e.g. cocoabot_ws); not required to build or run the simulation. -->
+  <exec_depend>ros_robot_controller_msgs</exec_depend>
+  <exec_depend>ros_robot_controller</exec_depend>
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>

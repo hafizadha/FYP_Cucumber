@@ -119,6 +119,10 @@ resets the counter. This prevents bad masks from partial / entering cucumbers.
 - Target architecture spec: `docs/Viva_Defense/ROS2_Node_Architecture.md`.
 - Grade fusion rules: `Module_1/scripts/grading.py` (`assign_grade()`).
 - Thresholds: `Module_1/config.yaml`.
+- **How to run:** `Module_2/README.md` (real joints in §3b) · arm-only
+  `agrobot_sim_ws/RUN_GUIDE.md` (§4) · weekly logs `WEEK_1_LOG.md`, `WEEK_2_LOG.md`.
+- **Real joints:** `agrobot_scene robot_hw` mirrors `/joint_states` onto the bus
+  servos via `ros_robot_controller`; enable with `run_module1.sh hardware:=true`.
 
 ## TF / frames
 
@@ -170,6 +174,11 @@ documented in `Module_2/ros2_ws/README.md` §6.
 - [ ] `assign_grade()` → publish `GradeResult {grade, confidence, flags}` (grasp pose placeholder for now).
 - [ ] Make settle params (`N`, ε, timeout) configurable in YAML.
 
+**Also delivered (arm, Week 2):** launch homes the arm to `scanning`
+(`0, 62, -69, -65, 0`°) with the gripper at `partial_open`, and returns to `rest`
+on shutdown; real-joint bringup added (`agrobot_scene robot_hw` +
+`cucumber_bringup hardware.launch.py`, `hardware:=true`). Details: `WEEK_2_LOG.md`.
+
 **Done:** stable ROI → correct grade published (`ros2 topic echo`); no crop on first detection.
 
 ---
@@ -210,7 +219,8 @@ documented in `Module_2/ros2_ws/README.md` §6.
       (`easy_handeye2`), or point-pair registration using depth-derived 3D
       points vs robot base points (RGB-D shortcut).
 - [ ] Refine `camera_link → optical` / `base → camera` transform; publish as static TF.
-- [ ] Bridge to physical robot driver (`robot_hw_node`, serial/CAN).
+- [x] Bridge to physical robot driver — `agrobot_scene robot_hw` (serial via
+      `ros_robot_controller`); delivered early in Week 2 (`WEEK_2_LOG.md`).
 - [ ] Set grading-pose joints (user-provided) in `sort_controller` config.
 - [ ] Validate: detected pixel → real end-effector position; pick error < 5 mm.
 - [ ] Tune grasp depth / gripper gap for real cucumbers.

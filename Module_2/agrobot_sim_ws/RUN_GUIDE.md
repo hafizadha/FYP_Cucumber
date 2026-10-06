@@ -13,6 +13,11 @@ cd ~/FYP_Cucumber/Module_2/agrobot_sim_ws
 source install/setup.bash
 ```
 
+> **Real joints.** Options 1–3 below run the arm in simulation. To drive the
+> physical bus servos, see **Option 4** at the end (or `Module_2/README.md` §3b):
+> `run_module1.sh hardware:=true`, which starts `ros_robot_controller` + the
+> `agrobot_scene robot_hw` bridge that mirrors `/joint_states` onto the servos.
+
 ---
 
 ## Option 1 — RViz + MoveIt only (no Gazebo)
@@ -94,6 +99,53 @@ python3 scripts/make_visual_meshes.py      # rebuild meshes/gazebo_visual/*.STL
 python3 scripts/make_gazebo_urdf.py        # regenerate final_arm_gazebo.urdf
 cd ../.. && colcon build --packages-select agrobot_description
 ```
+
+---
+
+## Option 4 — Real hardware (real joints)
+
+Drives the physical bus servos. The MoveIt stack still runs on mock hardware,
+so executing a plan updates `/joint_states`; the `agrobot_scene robot_hw` bridge
+converts those angles to servo pulses and publishes them to
+`ros_robot_controller` (serial board at `/dev/stm32`, 1 Mbaud).
+
+```
+MoveIt -> arm_group_controller (mock) -> /joint_states
+       -> robot_hw -> /ros_robot_controller/bus_servo/set_state
+       -> ros_robot_controller (serial) -> bus servos
+```
+
+**Terminal 1** — build once, then launch with hardware enabled:
+
+```bash
+cd ~/FYP_Cucumber/Module_2/agrobot_sim_ws
+source /opt/ros/humble/setup.bash
+colcon build --symlink-install
+
+cd ../ros2_ws
+source /opt/ros/humble/setup.bash
+HARDWARE_WS=/home/robotic/workspaces/cocoabot_ws ./run_module1.sh hardware:=true
+```
+
+`HARDWARE_WS` must provide `ros_robot_controller` + `ros_robot_controller_msgs`
+(the cocoabot / arduino workspace). On start the arm moves to `scanning` with the
+gripper `partial_open`; on Ctrl-C it closes the gripper and returns to `rest`.
+
+**Check it is bridging** (Terminal 2):
+
+```bash
+source /opt/ros/humble/setup.bash
+source ~/FYP_Cucumber/Module_2/agrobot_sim_ws/install/setup.bash
+ros2 topic hz /joint_states                                    # MoveIt drives this
+ros2 topic echo /ros_robot_controller/bus_servo/set_state --once
+```
+
+Servo mapping: `joint_1→1`, `joint_2→2/3`, `joint_3→4/5`, `joint_4→6`,
+`joint_5→7`, `right_gripper_joint→8`, `right_cutter_joint→9`.
+
+> **Safety:** only run with the arm clear of obstacles. `robot_hw` commands
+> nothing until MoveIt publishes a `/joint_states` update. If a joint moves the
+> wrong way, stop and tune the pulse mapping in `robot_hw.py` before continuing.
 
 ---
 

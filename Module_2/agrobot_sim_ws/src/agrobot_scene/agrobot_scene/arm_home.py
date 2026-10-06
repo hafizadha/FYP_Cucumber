@@ -2,16 +2,23 @@
 """Move the arm to a start pose when the launch starts and back to rest when it stops.
 
 Startup
-    Plans + executes to ``start_pose`` (default ``scanning``) through MoveIt.
+    Plans + executes to ``start_pose`` (default ``scanning``) through MoveIt,
+    then drives the gripper to ``start_gripper`` (default ``partial_open``).
 
 Shutdown
-    Sends a direct JointTrajectory to the arm controller to reach ``stop_pose``
-    (default ``rest``). Going straight to the controller (no MoveIt planning)
-    makes the return fast and independent of ``move_group`` during shutdown.
+    Sends direct JointTrajectories to the arm/gripper controllers to reach
+    ``stop_pose`` (default ``rest``) and ``stop_gripper`` (default ``close``).
+    Going straight to the controllers (no MoveIt planning) makes the return
+    fast and independent of ``move_group`` during shutdown.
 
-Poses (degrees -> radians, tcp_joint = 0):
+Arm poses (degrees -> radians, tcp_joint = 0):
     scanning : joint_1=0, joint_2=62, joint_3=-69, joint_4=-65, joint_5=0
     rest     : all zeros
+
+Gripper poses (radians, joint range 0..0.7):
+    close        : 0.0   (fully closed)
+    partial_open : 0.35  (half open)
+    open         : 0.7   (fully open)
 """
 from __future__ import annotations
 
@@ -39,6 +46,9 @@ from moveit_msgs.msg import (
 ARM_JOINTS = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "tcp_joint"]
 ARM_CONTROLLER_ACTION = "/arm_group_controller/follow_joint_trajectory"
 
+GRIPPER_JOINTS = ["right_gripper_joint", "left_gripper_joint"]
+GRIPPER_CONTROLLER_ACTION = "/gripper_group_controller/follow_joint_trajectory"
+
 
 def _d2r(*degrees: float) -> list[float]:
     return [math.radians(d) for d in degrees]
@@ -49,24 +59,41 @@ POSES = {
     "scanning": _d2r(0.0, 62.0, -69.0, -65.0, 0.0, 0.0),
 }
 
+# Gripper travel is 0..0.7 rad (see agrobot_full.urdf.xacro). Mirrors
+# pick_place.GRIPPER_POSES / the SRDF gripper_group states.
+GRIPPER_POSES = {
+    "close":        [0.0, 0.0],
+    "partial_open": [0.35, 0.35],
+    "open":         [0.7, 0.7],
+}
+
 
 class ArmHome(Node):
     def __init__(self) -> None:
         super().__init__("arm_home")
         self.declare_parameter("start_pose", "scanning")
         self.declare_parameter("stop_pose", "rest")
+        self.declare_parameter("start_gripper", "partial_open")
+        self.declare_parameter("stop_gripper", "close")
         self.declare_parameter("velocity_scaling", 0.3)
         self.declare_parameter("accel_scaling", 0.3)
         self.declare_parameter("stop_duration", 2.0)
+        self.declare_parameter("gripper_duration", 1.5)
 
         self._start_pose = str(self.get_parameter("start_pose").value)
         self._stop_pose = str(self.get_parameter("stop_pose").value)
+        self._start_gripper = str(self.get_parameter("start_gripper").value)
+        self._stop_gripper = str(self.get_parameter("stop_gripper").value)
         self._vel = float(self.get_parameter("velocity_scaling").value)
         self._acc = float(self.get_parameter("accel_scaling").value)
         self._stop_dur = float(self.get_parameter("stop_duration").value)
+        self._grip_dur = float(self.get_parameter("gripper_duration").value)
 
         self._move = ActionClient(self, MoveGroup, "/move_action")
         self._arm_jtc = ActionClient(self, FollowJointTrajectory, ARM_CONTROLLER_ACTION)
+        self._gripper_jtc = ActionClient(
+            self, FollowJointTrajectory, GRIPPER_CONTROLLER_ACTION
+        )
         self._at_start = False
 
     # ── startup: MoveIt plan + execute ────────────────────────────────────────
@@ -145,6 +172,44 @@ class ArmHome(Node):
         self.get_logger().info(f"[{pose}] arm controller {'done' if ok else f'failed ({code})'}")
         return ok
 
+    # ── gripper: direct controller trajectory (no planning) ───────────────────
+    def move_gripper(self, pose: str, timeout: float = 3.0) -> bool:
+        if pose not in GRIPPER_POSES:
+            self.get_logger().warn(f"unknown gripper pose '{pose}'; skipping")
+            return False
+
+        values = GRIPPER_POSES[pose]
+        if not self._gripper_jtc.wait_for_server(timeout_sec=timeout):
+            self.get_logger().warn("gripper controller unavailable; skipping")
+            return False
+
+        goal = FollowJointTrajectory.Goal()
+        traj = JointTrajectory()
+        traj.joint_names = GRIPPER_JOINTS
+        pt = JointTrajectoryPoint()
+        pt.positions = [float(v) for v in values]
+        sec = int(self._grip_dur)
+        pt.time_from_start = builtin_interfaces.msg.Duration(
+            sec=sec, nanosec=int((self._grip_dur - sec) * 1e9)
+        )
+        traj.points = [pt]
+        goal.trajectory = traj
+
+        fut = self._gripper_jtc.send_goal_async(goal)
+        rclpy.spin_until_future_complete(self, fut)
+        handle = fut.result()
+        if handle is None or not handle.accepted:
+            self.get_logger().warn("gripper controller goal rejected")
+            return False
+        res = handle.get_result_async()
+        rclpy.spin_until_future_complete(self, res)
+        code = res.result().result.error_code
+        ok = code == FollowJointTrajectory.Result.SUCCESSFUL
+        self.get_logger().info(
+            f"[gripper {pose}] {'done' if ok else f'failed ({code})'}"
+        )
+        return ok
+
 
 def main() -> None:
     # Install our own signal handler so shutdown can move the arm before exiting.
@@ -157,6 +222,11 @@ def main() -> None:
     if node._start_pose in POSES:
         node.get_logger().info(f"startup: moving to '{node._start_pose}'")
         node._at_start = node.move_via_moveit(node._start_pose)
+        if node._at_start:
+            node.get_logger().info(
+                f"startup: setting gripper to '{node._start_gripper}'"
+            )
+            node.move_gripper(node._start_gripper)
     else:
         node.get_logger().error(f"unknown start_pose '{node._start_pose}'")
 
@@ -164,7 +234,11 @@ def main() -> None:
         rclpy.spin_once(node, timeout_sec=0.1)
 
     if node._at_start and node._stop_pose in POSES:
-        node.get_logger().info(f"shutdown: returning to '{node._stop_pose}'")
+        node.get_logger().info(
+            f"shutdown: setting gripper to '{node._stop_gripper}' and "
+            f"returning to '{node._stop_pose}'"
+        )
+        node.move_gripper(node._stop_gripper)
         node.move_via_jtc(node._stop_pose)
 
     node.destroy_node()

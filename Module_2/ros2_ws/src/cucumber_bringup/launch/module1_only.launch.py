@@ -5,10 +5,15 @@ Module 1 vision bringup: camera + cucumber_perception (+ AgroBot arm).
 PLAN.md Week 1 / Week 4: establishes real perception before arm integration.
 
 By default (``with_arm:=true``) this also launches the AgroBot MoveIt stack from
-``agrobot_sim_ws`` and homes the arm to the ``scanning`` pose; on shutdown the arm
-returns to ``rest``. The arm requires the ``agrobot_sim_ws`` workspace to be
+``agrobot_sim_ws``, homes the arm to the ``scanning`` pose and sets the gripper
+to ``partial_open``; on shutdown the gripper ``close``s and the arm returns to
+``rest``. The arm requires the ``agrobot_sim_ws`` workspace to be
 sourced (``run_module1.sh`` does this automatically); if the packages are not
 found, the arm is skipped with a warning and vision still runs.
+
+Pass ``hardware:=true`` to also drive the real bus servos: it includes
+``hardware.launch.py`` (``ros_robot_controller`` board + ``robot_hw`` bridge),
+which mirrors ``/joint_states`` onto the physical arm.
 """
 from __future__ import annotations
 
@@ -46,7 +51,13 @@ def generate_launch_description() -> LaunchDescription:
         ),
         DeclareLaunchArgument("arm_start_pose", default_value="scanning"),
         DeclareLaunchArgument("arm_stop_pose", default_value="rest"),
+        DeclareLaunchArgument("arm_start_gripper", default_value="partial_open"),
+        DeclareLaunchArgument("arm_stop_gripper", default_value="close"),
         DeclareLaunchArgument("arm_rviz", default_value="true"),
+        DeclareLaunchArgument(
+            "hardware", default_value="false",
+            description="Also drive the real bus servos from /joint_states.",
+        ),
     ]
 
     camera = IncludeLaunchDescription(
@@ -104,10 +115,25 @@ def generate_launch_description() -> LaunchDescription:
                 "stop_pose": ParameterValue(
                     LaunchConfiguration("arm_stop_pose"), value_type=str
                 ),
+                "start_gripper": ParameterValue(
+                    LaunchConfiguration("arm_start_gripper"), value_type=str
+                ),
+                "stop_gripper": ParameterValue(
+                    LaunchConfiguration("arm_stop_gripper"), value_type=str
+                ),
             }],
             condition=IfCondition(LaunchConfiguration("with_arm")),
         )
         # Give move_group a head start; the node also waits for /move_action.
         actions += [arm_demo, TimerAction(period=8.0, actions=[arm_home])]
+
+    # ── real hardware bridge (optional) ──────────────────────────────────────
+    hardware = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            os.path.join(bringup_share, "launch", "hardware.launch.py")
+        ),
+        condition=IfCondition(LaunchConfiguration("hardware")),
+    )
+    actions.append(hardware)
 
     return LaunchDescription(actions)

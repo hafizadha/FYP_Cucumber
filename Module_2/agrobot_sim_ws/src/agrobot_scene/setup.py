@@ -24,6 +24,7 @@ setup(
             'pick_place      = agrobot_scene.pick_place:main',
             'reset           = agrobot_scene.reset:main',
             'arm_home        = agrobot_scene.arm_home:main',
+            'robot_hw        = agrobot_scene.robot_hw:main',
         ],
     },
 )

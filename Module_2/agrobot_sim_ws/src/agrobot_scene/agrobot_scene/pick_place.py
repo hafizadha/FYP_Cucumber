@@ -106,8 +106,9 @@ ARM_POSES = {
 }
 
 GRIPPER_POSES = {
-    "open":  [0.7, 0.7],
-    "close": [0.3, 0.3],
+    "open":         [0.7, 0.7],
+    "partial_open": [0.35, 0.35],
+    "close":        [0.3, 0.3],
 }
 
 
