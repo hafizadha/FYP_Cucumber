@@ -24,8 +24,12 @@ WS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AGROBOT_WS="${AGROBOT_WS:-${WS_DIR}/../agrobot_sim_ws}"
 
 echo "[run_module1] Killing stale perception/camera processes..."
-pkill -9 -f cucumber_seg_node 2>/dev/null || true
-pkill -9 -f orbbec_camera_node 2>/dev/null || true
+# Every node this stack can leave behind — missing entries here leak ~1 GB per
+# rerun (torch/CUDA contexts are large), so the whole set is cleared.
+for pat in cucumber_seg_node cucumber_analysis_node cucumber_depth_node \
+           orbbec_camera_node robot_hw arm_home; do
+  pkill -9 -f "${pat}" 2>/dev/null || true
+done
 sleep 1
 
 echo "[run_module1] Sourcing ROS 2 + workspaces..."
@@ -54,4 +58,72 @@ fi
 source "${WS_DIR}/install/setup.bash"
 
 echo "[run_module1] Launching cucumber_bringup/module1_only.launch.py..."
-exec ros2 launch cucumber_bringup module1_only.launch.py "$@"
+
+# arm_home must outlive the rest of the launch long enough to drive the arm back
+# to rest. If it were launched by ros2 launch, Ctrl+C would tear down move_group
+# and the controllers at the same instant, so the return-to-rest trajectory
+# would hang and the node would be SIGKILLed. Instead we own its lifecycle here:
+# launch the stack without arm_home, run it as a sibling, and on shutdown signal
+# it first, wait for it to finish, and only then stop everything else.
+set -m
+ros2 launch cucumber_bringup module1_only.launch.py "$@" run_arm_home:=false \
+  </dev/null &
+LAUNCH_PID=$!
+
+# Parse the arm_* launch arguments so the external arm_home gets the same poses.
+WITH_ARM="true"
+ARM_PARAMS=(--ros-args)
+for a in "$@"; do
+  case "$a" in
+    with_arm:=*)          WITH_ARM="${a#with_arm:=}" ;;
+    arm_start_pose:=*)    ARM_PARAMS+=(-p "start_pose:=${a#arm_start_pose:=}") ;;
+    arm_stop_pose:=*)     ARM_PARAMS+=(-p "stop_pose:=${a#arm_stop_pose:=}") ;;
+    arm_start_gripper:=*) ARM_PARAMS+=(-p "start_gripper:=${a#arm_start_gripper:=}") ;;
+    arm_stop_gripper:=*)  ARM_PARAMS+=(-p "stop_gripper:=${a#arm_stop_gripper:=}") ;;
+  esac
+done
+
+ARM_HOME_PID=""
+if [[ "${WITH_ARM}" == "true" ]]; then
+  ARM_HOME_EXE="$(ros2 pkg prefix agrobot_scene 2>/dev/null || true)/lib/agrobot_scene/arm_home"
+  if [[ -x "${ARM_HOME_EXE}" ]]; then
+    "${ARM_HOME_EXE}" "${ARM_PARAMS[@]}" </dev/null &
+    ARM_HOME_PID=$!
+  else
+    echo "[run_module1] WARNING: agrobot_scene/arm_home not found; arm won't home."
+  fi
+fi
+set +m
+
+shutdown() {
+  trap - INT TERM
+  echo "[run_module1] Shutdown requested."
+  # 1) Return the arm to rest first, while move_group + controllers are alive.
+  if [[ -n "${ARM_HOME_PID}" ]] && kill -0 "${ARM_HOME_PID}" 2>/dev/null; then
+    echo "[run_module1] Returning arm to rest before stopping..."
+    kill -INT "${ARM_HOME_PID}" 2>/dev/null || true
+    for _ in $(seq 1 200); do
+      kill -0 "${ARM_HOME_PID}" 2>/dev/null || break
+      sleep 0.1
+    done
+    if kill -0 "${ARM_HOME_PID}" 2>/dev/null; then
+      echo "[run_module1] WARNING: arm_home did not finish; killing anyway."
+      kill -TERM "${ARM_HOME_PID}" 2>/dev/null || true
+    fi
+    wait "${ARM_HOME_PID}" 2>/dev/null || true
+  fi
+  # 2) Now stop everything else.
+  echo "[run_module1] Stopping remaining processes..."
+  kill -INT -- -"${LAUNCH_PID}" 2>/dev/null || kill -INT "${LAUNCH_PID}" 2>/dev/null || true
+  for _ in $(seq 1 100); do
+    kill -0 "${LAUNCH_PID}" 2>/dev/null || break
+    sleep 0.1
+  done
+  kill -KILL -- -"${LAUNCH_PID}" 2>/dev/null || true
+  wait "${LAUNCH_PID}" 2>/dev/null || true
+  exit 0
+}
+
+trap shutdown INT TERM
+wait "${LAUNCH_PID}" || true
+shutdown

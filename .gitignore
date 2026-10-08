@@ -35,6 +35,9 @@ Module_2/agrobot_sim_ws/build/
 Module_2/agrobot_sim_ws/install/
 Module_2/agrobot_sim_ws/log/
 
+# ── Module 2 grading-analysis inspection output ───────────────────────────────
+Module_2/output/
+
 
 *.txt
 

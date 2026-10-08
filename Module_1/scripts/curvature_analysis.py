@@ -2,7 +2,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
-import matplotlib.pyplot as plt
 import numpy as np
 from skimage.morphology import skeletonize
 
@@ -135,8 +134,12 @@ def analyze_mask(mask: np.ndarray, roi_bgr: np.ndarray | None = None) -> Cucumbe
     return results
 
 
-def plot_step_by_step(metrics: CucumberMetrics, save_path: Path | None = None) -> plt.Figure | None:
+def plot_step_by_step(metrics: CucumberMetrics, save_path: Path | None = None):
     """4-panel storyboard visualizing the physical analysis sequence."""
+    # Imported lazily so headless/analysis-only runs don't pay for pyplot.
+    # (Visualization only — analyze_mask() methodology is unchanged.)
+    import matplotlib.pyplot as plt
+
     fig, axes = plt.subplots(1, 4, figsize=(20, 5))
 
     rgb = cv2.cvtColor(metrics.original_bgr, cv2.COLOR_BGR2RGB)
@@ -204,11 +207,13 @@ def plot_step_by_step(metrics: CucumberMetrics, save_path: Path | None = None) -
 def plot_curvature_summary(
     metrics: CucumberMetrics,
     original: np.ndarray | None = None,
-) -> plt.Figure:
+):
     """Single-panel figure: RMS deviation heatmap over the cucumber crop.
 
     Returns the Figure; caller is responsible for closing it.
     """
+    import matplotlib.pyplot as plt
+
     src = original if original is not None else metrics.original_bgr
     rgb = cv2.cvtColor(src, cv2.COLOR_BGR2RGB)
     ep_a, ep_b = metrics.endpoints
@@ -235,6 +240,9 @@ def plot_curvature_summary(
 
 if __name__ == "__main__":
     import sys
+
+    import matplotlib.pyplot as plt
+
     target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("output/rois")
 
     if target.is_dir():

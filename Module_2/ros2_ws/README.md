@@ -1,4 +1,4 @@
-# Module 2 — How to Run (Week 1: camera + perception)
+# Module 2 — How to Run (Week 1–2: camera, perception, analysis/grade)
 
 Everything here lives in `Module_2/ros2_ws`. This workspace only *consumes* the
 Orbbec camera driver; it does not contain it. The arm simulation in
@@ -96,6 +96,22 @@ Useful overrides (see `src/cucumber_perception/config/perception.yaml`):
 | `device` | `""` (auto) | `cpu` / `cuda:0` |
 | `publish_mask` / `publish_roi` | `true` / `true` | payload toggles |
 
+`perception.launch.py` also starts the **Week 2 analysis node**
+(`cucumber_analysis_node`) which consumes `/cucumber/detections`, applies the
+stability gate, freezes the ROI and publishes the grade. Disable it with
+`run_analysis:=false`. Its own parameters live in the
+`/cucumber_analysis_node` section of the same YAML:
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `settle_frames` | `5` | N consecutive still frames before cropping |
+| `settle_eps_centroid_px` | `5.0` | max centroid move (px) to count as still |
+| `settle_eps_area_frac` | `0.05` | max mask-area change (fraction) to count as still |
+| `settle_timeout_s` | `3.0` | settle anyway after this long (fallback) |
+| `detection_lost_s` | `0.3` | gap (s) that resets the settle counter |
+| `rearm_gap_s` | `1.0` | absence (s) after a grade before re-arming |
+| `load_defect_model` | `true` | load Module 1's rot/scar model |
+
 ---
 
 ## 4. Verify it is working
@@ -121,7 +137,11 @@ ros2 topic hz /camera/color/image_raw
 ros2 topic echo /camera/color/image_raw --once --field encoding   # -> rgb8
 ros2 topic echo /cucumber/detections --once     # one detection
 ros2 topic hz /cucumber/vis_frame
+ros2 topic echo /cucumber/grade_result          # stable ROI -> A/B/C + flags
 ```
+
+Place a cucumber in view and hold it still for ~5 frames; `/cucumber/grade_result`
+then publishes once. Removing it re-arms the node for the next cucumber.
 
 Visualise the annotated stream:
 
@@ -147,6 +167,15 @@ annotated image in `/cucumber/vis_frame`.
 |---|---|---|
 | `/cucumber/detections` | `cucumber_msgs/CucumberDetection` | one highest-confidence instance; nothing published when no cucumber |
 | `/cucumber/vis_frame` | `sensor_msgs/Image` (`bgr8`) | annotated frame for RViz / rqt |
+| `/cucumber/curvature_result` | `cucumber_msgs/CurvatureResult` | curvature category/ratio (Week 2) |
+| `/cucumber/colour_result` | `cucumber_msgs/ColourResult` | colour grade + yellow/green/glare % (Week 2) |
+| `/cucumber/defect_result` | `cucumber_msgs/DefectResult` | rot/scar % + category (Week 2) |
+| `/cucumber/grade_result` | `cucumber_msgs/GradeResult` | final A/B/C + flags; `pick_xyz` zero until Week 3 |
+
+> Analysis deps: `scikit-image` + `skan` (curvature), `supervision` (defects).
+> If missing, the node logs a warning and reports that criterion `UNKNOWN`
+> (colour + grading still run). Keep `numpy<2` — `cv_bridge` is built against
+> the NumPy 1.x ABI.
 
 ---
 
@@ -222,7 +251,8 @@ Module_2/ros2_ws/
 ├── scripts/verify_camera.sh           # topic / TF checks
 └── src/
     ├── cucumber_msgs/                 # 6 custom messages
-    ├── cucumber_perception/           # cucumber_seg_node + config + launch
+    ├── cucumber_perception/           # cucumber_seg_node + cucumber_analysis_node
+    │                                  #   + stability.py + config + launch
     └── cucumber_bringup/              # camera.launch.py, module1_only.launch.py
 ```
 

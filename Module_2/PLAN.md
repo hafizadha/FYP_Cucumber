@@ -123,6 +123,11 @@ resets the counter. This prevents bad masks from partial / entering cucumbers.
   `agrobot_sim_ws/RUN_GUIDE.md` (§4) · weekly logs `WEEK_1_LOG.md`, `WEEK_2_LOG.md`.
 - **Real joints:** `agrobot_scene robot_hw` mirrors `/joint_states` onto the bus
   servos via `ros_robot_controller`; enable with `run_module1.sh hardware:=true`.
+- **Depth node:** `cucumber_depth_node` publishes camera-frame `Depth3DResult` on
+  `/cucumber/depth_result`; needs `depth_registration:=true` (camera default).
+- **No accuracy drift on the Orin:** `analyze_mask()` / `grade_cucumber()` /
+  `analyze_defects()` scoring is untouched; only serialization, scheduling and
+  visualization changed (`WEEK_2_LOG.md` §6e).
 
 ## TF / frames
 
@@ -168,11 +173,11 @@ documented in `Module_2/ros2_ws/README.md` §6.
 
 ## Week 2 (3–4 days) — Stability gate + analysis + grade
 
-- [ ] Stability gate: track single detection across frames; crop only after N still frames (centroid + area below ε).
-- [ ] Detection loss / jump resets the settle counter.
-- [ ] Freeze ROI on settle; run curvature + colour + defects (reuse Module 1).
-- [ ] `assign_grade()` → publish `GradeResult {grade, confidence, flags}` (grasp pose placeholder for now).
-- [ ] Make settle params (`N`, ε, timeout) configurable in YAML.
+- [x] Stability gate: track single detection across frames; crop only after N still frames (centroid + area below ε).
+- [x] Detection loss / jump resets the settle counter.
+- [x] Freeze ROI on settle; run curvature + colour + defects (reuse Module 1).
+- [x] `assign_grade()` → publish `GradeResult {grade, confidence, flags}` (grasp pose placeholder for now).
+- [x] Make settle params (`N`, ε, timeout) configurable in YAML.
 
 **Also delivered (arm, Week 2):** launch homes the arm to `scanning`
 (`0, 62, -69, -65, 0`°) with the gripper at `partial_open`, and returns to `rest`
@@ -185,8 +190,14 @@ on shutdown; real-joint bringup added (`agrobot_scene robot_hw` +
 
 ## Week 3 (3–4 days) — Grasp computation + IK interface + sort_controller
 
-- [ ] Grasp computation in perception: mask centroid + median-pooled depth → camera_optical 3D → `base_link` via TF; tilt from spine orientation.
-- [ ] Publish `GradeResult {grade, pick_xyz, pick_angle_rad}`.
+- [~] Grasp computation in perception: mask centroid + median-pooled depth → camera_optical 3D → `base_link` via TF; tilt from spine orientation.
+      **Camera-frame half done:** `cucumber_depth_node` back-projects the mask
+      centroid (median-pooled depth) and publishes `Depth3DResult` on
+      `/cucumber/depth_result` in `camera_color_optical_frame`. `base_link` TF
+      pending. Details: `WEEK_2_LOG.md` §6d.
+- [~] Publish `GradeResult {grade, pick_xyz, pick_angle_rad}` — still zero
+      placeholders; the 3D point currently goes out on `/cucumber/depth_result`
+      (camera frame) until the `base_link` TF lands.
 - [ ] Refactor `pick_place.py` into `moveit_interface.py` with `plan_to_pose(PoseStamped)` using a **pose constraint** (not `JointConstraint`).
 - [ ] Verify MoveIt solves IK and the arm reaches an arbitrary xyz.
 - [ ] `sort_controller` FSM node: INIT → GRADING (move arm to pose) → SCANNING (enable perception) → SORTING (disable perception, execute pick/place) → back to GRADING.
@@ -194,6 +205,12 @@ on shutdown; real-joint bringup added (`agrobot_scene robot_hw` +
 - [ ] Gripper open/close via JTC (unchanged — 2-joint gripper).
 - [ ] Grade→bin pose mapping from `scene_setup.py` bin coordinates.
 - [ ] Safety: no `GradeResult` = no motion.
+
+**Also delivered (pre-Week-3):** grade-analysis inspection images
+(`save_output_images`, `WEEK_2_LOG.md` §6c) and a large Jetson-Orin performance
+pass with no accuracy change — slimmed `CucumberDetection` (no full-res mask),
+lazy defect model, lean defaults, and a corrected stale-process kill list
+(`WEEK_2_LOG.md` §6e).
 
 **Done:** real camera → arm moves to grading pose, then IK-sorts to correct bin in RViz (no Gazebo).
 

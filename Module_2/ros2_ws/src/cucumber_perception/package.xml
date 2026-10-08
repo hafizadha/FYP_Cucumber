@@ -15,8 +15,11 @@
   <exec_depend>cucumber_msgs</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-opencv</exec_depend>
-  <!-- Runtime-only pip dependency (not a rosdep key):
-       python3 -m pip install ultralytics -->
+  <!-- Module 1 analysis reuse (curvature) needs scikit-image + matplotlib -->
+  <exec_depend>python3-matplotlib</exec_depend>
+  <exec_depend>python3-skimage</exec_depend>
+  <!-- Runtime-only pip dependencies (not rosdep keys):
+       python3 -m pip install ultralytics supervision -->
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>

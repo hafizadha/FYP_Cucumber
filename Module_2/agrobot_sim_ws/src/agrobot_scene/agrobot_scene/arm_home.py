@@ -134,7 +134,11 @@ class ArmHome(Node):
             self.get_logger().error("MoveIt goal rejected")
             return False
         res = handle.get_result_async()
-        rclpy.spin_until_future_complete(self, res)
+        rclpy.spin_until_future_complete(self, res, timeout_sec=timeout)
+        if not res.done():
+            self.get_logger().error(f"[{pose}] MoveIt plan/execute timed out")
+            handle.cancel_goal_async()
+            return False
         code = res.result().result.error_code.val
         ok = code == 1
         self.get_logger().info(f"[{pose}] MoveIt {'done' if ok else f'failed ({code})'}")
@@ -166,7 +170,11 @@ class ArmHome(Node):
             self.get_logger().warn("arm controller goal rejected")
             return False
         res = handle.get_result_async()
-        rclpy.spin_until_future_complete(self, res)
+        rclpy.spin_until_future_complete(self, res, timeout_sec=self._stop_dur + 5.0)
+        if not res.done():
+            self.get_logger().warn("arm controller result timed out")
+            handle.cancel_goal_async()
+            return False
         code = res.result().result.error_code
         ok = code == FollowJointTrajectory.Result.SUCCESSFUL
         self.get_logger().info(f"[{pose}] arm controller {'done' if ok else f'failed ({code})'}")
@@ -202,7 +210,11 @@ class ArmHome(Node):
             self.get_logger().warn("gripper controller goal rejected")
             return False
         res = handle.get_result_async()
-        rclpy.spin_until_future_complete(self, res)
+        rclpy.spin_until_future_complete(self, res, timeout_sec=self._grip_dur + 5.0)
+        if not res.done():
+            self.get_logger().warn("gripper controller result timed out")
+            handle.cancel_goal_async()
+            return False
         code = res.result().result.error_code
         ok = code == FollowJointTrajectory.Result.SUCCESSFUL
         self.get_logger().info(

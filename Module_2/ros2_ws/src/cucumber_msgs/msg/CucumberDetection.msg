@@ -20,9 +20,14 @@ uint32 bbox_y
 uint32 bbox_width
 uint32 bbox_height
 
-# Flattened row-major binary mask at full image resolution,
-# size = image_width * image_height, 255 = cucumber.
-uint8[] mask
+# Mask centroid at full-image resolution (pixels), float64 for a lossless mean.
+# Computed once in cucumber_seg_node so the full-resolution mask never has to be
+# transported (the ROI's alpha channel carries the mask instead).
+float64 centroid_x
+float64 centroid_y
+
+# Mask pixel area (number of cucumber pixels).
+uint32 mask_area
 
 # BGRA crop of the detection, row-major; alpha channel is the mask.
 uint32 roi_width

@@ -28,7 +28,7 @@ from launch.actions import (
 )
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -46,6 +46,22 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("conf", default_value="0.8"),
         DeclareLaunchArgument("process_rate_hz", default_value="10.0"),
         DeclareLaunchArgument(
+            "depth_registration", default_value="true",
+            description="Align depth to colour for the depth back-projection node.",
+        ),
+        DeclareLaunchArgument(
+            "run_depth", default_value="true",
+            description="Run cucumber_depth_node (Week 3 depth back-projection).",
+        ),
+        DeclareLaunchArgument(
+            "show_window", default_value="false",
+            description="Show the live cv2 XYZ/distance window (debug).",
+        ),
+        DeclareLaunchArgument(
+            "enable_ir", default_value="false",
+            description="Enable the unused IR stream (kept off to save CPU).",
+        ),
+        DeclareLaunchArgument(
             "with_arm", default_value="true",
             description="Launch the AgroBot arm and home it to the scanning pose.",
         ),
@@ -53,7 +69,18 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("arm_stop_pose", default_value="rest"),
         DeclareLaunchArgument("arm_start_gripper", default_value="partial_open"),
         DeclareLaunchArgument("arm_stop_gripper", default_value="close"),
-        DeclareLaunchArgument("arm_rviz", default_value="true"),
+        DeclareLaunchArgument(
+            "arm_rviz", default_value="false",
+            description="Open RViz with the arm (heavy; opt-in for debugging).",
+        ),
+        DeclareLaunchArgument(
+            "run_arm_home", default_value="true",
+            description=(
+                "Run the arm_home node inside this launch. Set false when an "
+                "external coordinator (run_module1.sh) owns its lifecycle so "
+                "the arm can return to rest before the stack is torn down."
+            ),
+        ),
         DeclareLaunchArgument(
             "hardware", default_value="false",
             description="Also drive the real bus servos from /joint_states.",
@@ -64,7 +91,11 @@ def generate_launch_description() -> LaunchDescription:
         PythonLaunchDescriptionSource(
             os.path.join(bringup_share, "launch", "camera.launch.py")
         ),
-        launch_arguments={"camera_name": LaunchConfiguration("camera_name")}.items(),
+        launch_arguments={
+            "camera_name": LaunchConfiguration("camera_name"),
+            "depth_registration": LaunchConfiguration("depth_registration"),
+            "enable_ir": LaunchConfiguration("enable_ir"),
+        }.items(),
     )
 
     perception = IncludeLaunchDescription(
@@ -75,9 +106,17 @@ def generate_launch_description() -> LaunchDescription:
             "color_topic": [
                 "/", LaunchConfiguration("camera_name"), "/color/image_raw"
             ],
+            "depth_topic": [
+                "/", LaunchConfiguration("camera_name"), "/depth/image_raw"
+            ],
+            "camera_info_topic": [
+                "/", LaunchConfiguration("camera_name"), "/color/camera_info"
+            ],
             "weights": LaunchConfiguration("weights"),
             "conf": LaunchConfiguration("conf"),
             "process_rate_hz": LaunchConfiguration("process_rate_hz"),
+            "run_depth": LaunchConfiguration("run_depth"),
+            "show_window": LaunchConfiguration("show_window"),
         }.items(),
     )
 
@@ -122,7 +161,10 @@ def generate_launch_description() -> LaunchDescription:
                     LaunchConfiguration("arm_stop_gripper"), value_type=str
                 ),
             }],
-            condition=IfCondition(LaunchConfiguration("with_arm")),
+            condition=IfCondition(PythonExpression([
+                "'", LaunchConfiguration("with_arm"), "' == 'true' and '",
+                LaunchConfiguration("run_arm_home"), "' == 'true'",
+            ])),
         )
         # Give move_group a head start; the node also waits for /move_action.
         actions += [arm_demo, TimerAction(period=8.0, actions=[arm_home])]

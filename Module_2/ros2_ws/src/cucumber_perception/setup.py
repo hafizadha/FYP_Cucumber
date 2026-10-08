@@ -25,6 +25,9 @@ setup(
     entry_points={
         "console_scripts": [
             "cucumber_seg_node = cucumber_perception.cucumber_seg_node:main",
+            "cucumber_analysis_node = "
+            "cucumber_perception.cucumber_analysis_node:main",
+            "cucumber_depth_node = cucumber_perception.cucumber_depth_node:main",
         ],
     },
 )

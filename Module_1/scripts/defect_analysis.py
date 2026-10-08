@@ -51,6 +51,7 @@ def analyze_defects(
     cuke_mask: np.ndarray,
     model: YOLO,
     cfg: Config = _DEFAULT_CFG,
+    include_vis: bool = False,
 ) -> dict:
     """Detect and score defects on a cucumber ROI crop.
 
@@ -58,10 +59,13 @@ def analyze_defects(
         roi_bgr: BGR crop of the cucumber (same size as ``cuke_mask``).
         cuke_mask: boolean cucumber mask for the crop.
         model: loaded YOLO defect segmentation model.
+        include_vis: when true, also return the annotated inference image
+            (``vis``). Scoring logic is unchanged; this only attaches a render.
 
     Returns:
         dict with keys ``category`` (NONE/MINOR/MAJOR/SEVERE), ``rot_pct`` and
-        ``scar_pct`` (percent of cucumber surface area).
+        ``scar_pct`` (percent of cucumber surface area). Adds ``vis`` (BGR
+        annotated crop) when ``include_vis`` is true.
     """
     cuke_mask = np.asarray(cuke_mask, dtype=bool)
     cuke_area = int(cuke_mask.sum())
@@ -92,8 +96,11 @@ def analyze_defects(
     rot_pct = (rot_area / cuke_area * 100.0) if cuke_area else 0.0
     scar_pct = (scar_area / cuke_area * 100.0) if cuke_area else 0.0
 
-    return {
+    out = {
         "category": _categorize(rot_pct, scar_pct, cfg),
         "rot_pct": round(rot_pct, 3),
         "scar_pct": round(scar_pct, 3),
     }
+    if include_vis:
+        out["vis"] = np.asarray(result.plot())  # BGR masks + boxes + labels
+    return out

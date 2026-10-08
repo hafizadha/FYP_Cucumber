@@ -27,7 +27,7 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
 
-from cucumber_msgs.msg import CucumberDetection
+from cucumber_msgs.msg import CucumberDetection, GradeResult
 
 from cucumber_perception.module1 import ensure_module1_on_path
 
@@ -55,8 +55,11 @@ class CucumberSegNode(Node):
         self.declare_parameter("retina_masks", True)
         self.declare_parameter("process_rate_hz", 10.0)
         self.declare_parameter("device", "")
-        self.declare_parameter("publish_mask", True)
         self.declare_parameter("publish_roi", True)
+        self.declare_parameter("publish_vis", False)
+        # Optional GPU saving: pause inference for this long after a grade is
+        # published (arm is sorting). 0.0 = never pause (default, no timing change).
+        self.declare_parameter("pause_after_grade_s", 0.0)
 
         self._color_topic = self.get_parameter("color_topic").value
         self._weights = self.get_parameter("weights").value
@@ -66,8 +69,12 @@ class CucumberSegNode(Node):
         self._retina_masks = bool(self.get_parameter("retina_masks").value)
         self._rate_hz = float(self.get_parameter("process_rate_hz").value)
         self._device = self.get_parameter("device").value
-        self._publish_mask = bool(self.get_parameter("publish_mask").value)
         self._publish_roi = bool(self.get_parameter("publish_roi").value)
+        self._publish_vis = bool(self.get_parameter("publish_vis").value)
+        self._pause_after_grade_s = float(
+            self.get_parameter("pause_after_grade_s").value
+        )
+        self._paused_until = 0.0
 
         # Empty weights (e.g. the YAML default) => resolve from Module_1/config.yaml.
         if not self._weights:
@@ -95,6 +102,11 @@ class CucumberSegNode(Node):
         self._sub = self.create_subscription(
             Image, self._color_topic, self._on_image, qos_profile_sensor_data
         )
+        # Optional inference pause while the arm sorts (accuracy-neutral).
+        if self._pause_after_grade_s > 0.0:
+            self.create_subscription(
+                GradeResult, "/cucumber/grade_result", self._on_grade, 10
+            )
 
         self._period = 1.0 / self._rate_hz if self._rate_hz > 0.0 else 0.0
         self._last_proc = 0.0
@@ -102,8 +114,13 @@ class CucumberSegNode(Node):
 
     # ── inference ─────────────────────────────────────────────────────────────
 
+    def _on_grade(self, msg: GradeResult) -> None:
+        self._paused_until = time.monotonic() + self._pause_after_grade_s
+
     def _on_image(self, msg: Image) -> None:
         now = time.monotonic()
+        if now < self._paused_until:
+            return
         if self._period and (now - self._last_proc) < self._period:
             return
         self._last_proc = now
@@ -129,8 +146,9 @@ class CucumberSegNode(Node):
             return
 
         result = results[0]
-        annotated = result.plot()  # BGR with masks + boxes + labels
-        self._publish_vis(annotated, msg.header)
+        if self._publish_vis:
+            # result.plot() re-renders masks/boxes each frame — skip unless asked.
+            self._publish_vis_frame(result.plot(), msg.header)
 
         detections = self._extract_detections(result, frame, msg.header)
         if detections is None:
@@ -192,8 +210,13 @@ class CucumberSegNode(Node):
         out.bbox_width = bw
         out.bbox_height = bh
 
-        if self._publish_mask:
-            out.mask = mask.reshape(-1).tolist()
+        # Centroid + area computed once here (float64 => lossless mean) so the
+        # full-resolution mask is never transported; ROI alpha carries the mask.
+        ys, xs = np.nonzero(mask)
+        if xs.size:
+            out.centroid_x = float(xs.mean())
+            out.centroid_y = float(ys.mean())
+            out.mask_area = int(xs.size)
 
         if self._publish_roi and bw > 0 and bh > 0:
             crop_bgr = frame[by1:by2, bx1:bx2]
@@ -202,13 +225,13 @@ class CucumberSegNode(Node):
             roi_bgra[:, :, 3] = crop_mask
             out.roi_width = int(bw)
             out.roi_height = int(bh)
-            out.roi_bgra = roi_bgra.reshape(-1).tolist()
+            out.roi_bgra = roi_bgra.reshape(-1).tobytes()
 
         return out
 
     # ── publishing helpers ────────────────────────────────────────────────────
 
-    def _publish_vis(self, annotated: np.ndarray, header) -> None:
+    def _publish_vis_frame(self, annotated: np.ndarray, header) -> None:
         vis = self._bridge.cv2_to_imgmsg(annotated, encoding="bgr8")
         vis.header = header
         self._vis_pub.publish(vis)

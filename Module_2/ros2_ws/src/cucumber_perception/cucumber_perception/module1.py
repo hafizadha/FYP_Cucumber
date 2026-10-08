@@ -32,3 +32,11 @@ def ensure_module1_on_path() -> Path | None:
     if path_str not in sys.path:
         sys.path.insert(0, path_str)
     return scripts
+
+
+def repo_root() -> Path | None:
+    """Return the repository root (parent of ``Module_1``), searching upward."""
+    scripts = module1_scripts_dir()
+    if scripts is None:
+        return None
+    return scripts.parent.parent

@@ -85,10 +85,12 @@ ros2 run agrobot_scene pick_place --bin a            # a / b / c
 ```bash
 cd Module_2/ros2_ws && ./scripts/verify_camera.sh    # topics, rates, TF
 ros2 topic echo /cucumber/detections --once           # one detection
+ros2 topic echo /cucumber/grade_result                # stable ROI -> A/B/C
 ros2 run rqt_image_view rqt_image_view                # pick /cucumber/vis_frame
 ```
 
-Success = a live single-instance detection on `/cucumber/detections` and the
+Success = a live single-instance detection on `/cucumber/detections`, a grade on
+`/cucumber/grade_result` once the cucumber has been still for ~5 frames, and the
 annotated frame on `/cucumber/vis_frame`, with the arm at the scanning pose.
 
 ## 6. Troubleshooting

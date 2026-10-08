@@ -28,14 +28,24 @@ def generate_launch_description() -> LaunchDescription:
     args = [
         DeclareLaunchArgument("camera_name", default_value="camera"),
         DeclareLaunchArgument("serial_number", default_value=""),
-        DeclareLaunchArgument("depth_registration", default_value="false"),
+        DeclareLaunchArgument(
+            "depth_registration", default_value="true",
+            description="Align depth to colour (required for pixel-aligned picking).",
+        ),
         DeclareLaunchArgument("enable_point_cloud", default_value="false"),
+        DeclareLaunchArgument(
+            "enable_ir", default_value="false",
+            description="IR stream is unused by the pipeline; off saves CPU/bandwidth.",
+        ),
         DeclareLaunchArgument("color_width", default_value="640"),
         DeclareLaunchArgument("color_height", default_value="480"),
-        DeclareLaunchArgument("color_fps", default_value="30"),
+        DeclareLaunchArgument(
+            "color_fps", default_value="15",
+            description="Pipeline consumes ~10 Hz; 15 fps halves decode work.",
+        ),
         DeclareLaunchArgument("depth_width", default_value="640"),
         DeclareLaunchArgument("depth_height", default_value="400"),
-        DeclareLaunchArgument("depth_fps", default_value="30"),
+        DeclareLaunchArgument("depth_fps", default_value="15"),
         DeclareLaunchArgument("publish_tf", default_value="true"),
         DeclareLaunchArgument("tf_publish_rate", default_value="10.0"),
     ]
@@ -47,6 +57,7 @@ def generate_launch_description() -> LaunchDescription:
             "serial_number": LaunchConfiguration("serial_number"),
             "depth_registration": LaunchConfiguration("depth_registration"),
             "enable_point_cloud": LaunchConfiguration("enable_point_cloud"),
+            "enable_ir": LaunchConfiguration("enable_ir"),
             "color_width": LaunchConfiguration("color_width"),
             "color_height": LaunchConfiguration("color_height"),
             "color_fps": LaunchConfiguration("color_fps"),
