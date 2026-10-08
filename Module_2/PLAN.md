@@ -199,22 +199,30 @@ on shutdown; real-joint bringup added (`agrobot_scene robot_hw` +
 
 ---
 
-## Week 4 (3–4 days) — End-to-end in Gazebo + launch files
+## Week 4 (3–4 days) — End-to-end in RViz + launch files (Gazebo dropped)
+
+> **Decision: Gazebo physics is not used.** The arm runs MoveIt on mock hardware
+> and the real servos are driven by the `robot_hw` bridge, so Gazebo dynamics do
+> not transfer to hardware; the Gazebo world has no camera or cucumber, so the
+> vision→sort loop cannot run there. RViz mock-MoveIt already proves IK +
+> reachability, and MoveIt's planning scene handles collision. The freed time
+> goes to hand-eye calibration (the highest-accuracy-risk item).
 
 - [ ] `full_system.launch.py` + `module1_only.launch.py`.
 - [ ] Camera driver + perception + `sort_controller` all up together.
 - [ ] Wire the real camera feed through.
-- [ ] Full loop in Gazebo physics: place cucumber → stabilize → grade → IK pick → correct bin → return grading.
+- [ ] Full loop in RViz (mock): place cucumber → stabilize → grade → IK pick → correct bin → return grading.
 - [ ] Multi-cycle (sort → return grading → next cucumber), scan-enable latch verified.
 - [ ] rosbag a run for offline replay.
+- [ ] Start hand-eye calibration (target selection + first captures; finish in Week 5).
 
 **Done:** correct bin placement driven entirely by computed pose; zero hardcoded arm joints.
 
 ---
 
-## Week 5 (3–4 days) — Hand-eye calibration + physical arm
+## Week 5 (3–4 days) — Hand-eye calibration (finish) + physical arm
 
-- [ ] Hand-eye calibration (checkerboard, multiple arm poses). Alternative if no
+- [ ] Finish hand-eye calibration (checkerboard, multiple arm poses). Alternative if no
       checkerboard: a ChArUco/circle-grid target, an ArUco tracker
       (`easy_handeye2`), or point-pair registration using depth-derived 3D
       points vs robot base points (RGB-D shortcut).
@@ -222,6 +230,7 @@ on shutdown; real-joint bringup added (`agrobot_scene robot_hw` +
 - [x] Bridge to physical robot driver — `agrobot_scene robot_hw` (serial via
       `ros_robot_controller`); delivered early in Week 2 (`WEEK_2_LOG.md`).
 - [ ] Set grading-pose joints (user-provided) in `sort_controller` config.
+- [ ] First physical pick/place on real servos (start from RViz-verified poses).
 - [ ] Validate: detected pixel → real end-effector position; pick error < 5 mm.
 - [ ] Tune grasp depth / gripper gap for real cucumbers.
 
@@ -253,7 +262,7 @@ on shutdown; real-joint bringup added (`agrobot_scene robot_hw` +
 | KDL IK fails on some grasp poses | Add orientation tolerance / seeded start pose; fall back to TRAC-IK. |
 | Depth noise on waxy cucumber surface | Median-pool depth over centroid region; fixed-height tray as backup. |
 | Grasp orientation ambiguity | Use `tilt_angle_rad` only for yaw; keep gripper vertical. |
-| Hand-eye error > 5 mm | Calibrate early (W5); iterate; log residual error. |
+| Hand-eye error > 5 mm | Calibrate early (start W4, finish W5); iterate; log residual error. |
 | Stability gate never settles (noise) | Loosen ε / raise N tolerance; add settle timeout → fall back to latest stable frame. |
 
 ## Definition of done (end of W6)

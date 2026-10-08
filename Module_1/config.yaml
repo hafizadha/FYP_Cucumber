@@ -10,13 +10,13 @@
 
 paths:
   weights:
-    cucumber_seg: Module_1/ai_training/model_weights/cuke_seg.pt
-    defect_seg: Module_1/ai_training/model_weights/defect_seg.pt
+    cucumber_seg: models/cuke_seg.pt
+    defect_seg: models/defect_seg.pt
   input_images: Module_1/images/input_images
   output_dir: Module_1/images/output
 
 training:
-  project_dir: Module_1/ai_training/model_weights
+  project_dir: models/training_runs
   cucumber_dataset: Module_1/ai_training/dataset/cucumber_images/data.yaml
   cucumber_run: cucumber_seg
   cucumber_base: yolo11s-seg.pt
@@ -67,6 +67,20 @@ color:
   grade_a_yellow_pct: 5.0    # yellow_pct < 5  -> grade A
   grade_b_yellow_pct: 20.0   # yellow_pct < 20 -> grade B; else grade C
   glare_reject_pct: 40.0     # reject image if unreliable (glare+shadow) exceeds 40%
+
+  # --- software white balance (set by tools/white_balance_gui.py) ---
+  # Multiplicative per-channel gains applied to the BGR crop before HSV/Lab
+  # conversion, so grading is invariant to the illuminant colour. Gains are
+  # green-normalised (g_g = 1.0) so overall brightness — and therefore the
+  # glare (V) / shadow thresholds — stay unchanged. Calibrate by shooting an
+  # 18% neutral grey card under the SAME lighting + driver settings as scanning.
+  # This is applied in software only; it does NOT touch the shared Orbbec
+  # driver's auto-white-balance, so other projects are unaffected.
+  white_balance:
+    enabled: false
+    g_b: 1.0
+    g_g: 1.0
+    g_r: 1.0
 
 # Defects — YOLOv11 segmentation of rot / scars, scored as % of surface area.
 defects:

@@ -16,7 +16,8 @@ __pycache__/
 # ── Runtime / generated ───────────────────────────────────────────────────────
 *.db
 *.db-journal
-Module_1/images/output/dashboard_rois/
+Module_1/images/output/
+models/training_runs/
 Log/
 OBSensor.INFO
 

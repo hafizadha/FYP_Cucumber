@@ -16,7 +16,7 @@ Tested on **ROS 2 Humble**.
   `/home/robotic/workspaces/ros2_ws/install`
 - System Python deps: `rclpy`, `cv_bridge`, `opencv-python`, `numpy`, `torch`,
   `ultralytics`
-- Module 1 weights: `Module_1/ai_training/model_weights/cuke_seg.pt`
+- Module 1 weights: `models/cuke_seg.pt`
 
 ## 2. Build
 

@@ -20,7 +20,7 @@ Tested on ROS 2 Humble.
   python3 -c "import cv2, torch, ultralytics, cv_bridge; print('deps ok')"
   ```
 - Module 1 weights must exist:
-  `Module_1/ai_training/model_weights/cuke_seg.pt` (default, read via
+  `models/cuke_seg.pt` (default, read via
   `Module_1/config.yaml`).
 
 ---

@@ -107,11 +107,40 @@ def test_empty_mask_rejects() -> None:
         raise AssertionError("expected ValueError on empty mask")
 
 
+def test_white_balance_neutralises_card() -> None:
+    import dataclasses
+
+    from color_analysis import apply_white_balance
+    from config import load_config, WhiteBalance
+
+    cfg = load_config()
+    tinted = np.full((20, 20, 3), (100, 128, 156), dtype=np.uint8)  # warm cast
+    wb = WhiteBalance(enabled=True, g_b=128 / 100, g_g=1.0, g_r=128 / 156)
+    cfg_wb = dataclasses.replace(cfg, color=dataclasses.replace(cfg.color, white_balance=wb))
+    out = apply_white_balance(tinted, cfg_wb)
+    means = out.reshape(-1, 3).mean(axis=0)
+    for v in means:
+        assert abs(v - 128) < 3, means
+
+
+def test_white_balance_disabled_is_noop() -> None:
+    import dataclasses
+
+    from color_analysis import apply_white_balance
+    from config import load_config
+
+    cfg = load_config()
+    tinted = np.full((5, 5, 3), (10, 20, 30), dtype=np.uint8)
+    out = apply_white_balance(tinted, cfg)
+    assert np.array_equal(out, tinted)
+
+
 def main() -> None:
     tests = [
         test_full_green, test_full_yellow, test_red_is_not_yellow,
         test_orange_counts_as_yellow, test_shadow_is_green,
         test_glare_rejects, test_combined_band_accounting, test_empty_mask_rejects,
+        test_white_balance_neutralises_card, test_white_balance_disabled_is_noop,
     ]
     for t in tests:
         t()

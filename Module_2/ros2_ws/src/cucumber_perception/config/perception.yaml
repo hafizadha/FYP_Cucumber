@@ -9,8 +9,8 @@
     # Input: orbbec gemini colour stream (see PLAN.md topic contract).
     color_topic: /camera/color/image_raw
 
-    # Empty => resolve Module_1/ai_training/model_weights/cuke_seg.pt
-    # via Module_1/config.yaml. Set an absolute path to override.
+    # Empty => resolve models/cuke_seg.pt via Module_1/config.yaml.
+    # Set an absolute path to override.
     weights: ""
 
     # Inference (mirrors Module_1/config.yaml -> inference).

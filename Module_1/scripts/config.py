@@ -62,6 +62,14 @@ class Curvature:
 
 
 @dataclass(frozen=True)
+class WhiteBalance:
+    enabled: bool
+    g_b: float
+    g_g: float
+    g_r: float
+
+
+@dataclass(frozen=True)
 class Color:
     glare_sat_max: int
     glare_val_min: int
@@ -75,6 +83,7 @@ class Color:
     grade_a_yellow_pct: float
     grade_b_yellow_pct: float
     glare_reject_pct: float
+    white_balance: WhiteBalance
 
 
 @dataclass(frozen=True)
@@ -126,12 +135,35 @@ def load_config(path: Path = CONFIG_PATH) -> Config:
         defects_base=t["defects_base"],
     )
 
+    c = raw["color"]
+    wb = c.get("white_balance", {})
+    color = Color(
+        glare_sat_max=c["glare_sat_max"],
+        glare_val_min=c["glare_val_min"],
+        yellow_h_min=c["yellow_h_min"],
+        yellow_core_h_max=c["yellow_core_h_max"],
+        yellow_core_s_min=c["yellow_core_s_min"],
+        yellow_border_h_max=c["yellow_border_h_max"],
+        yellow_border_s_min=c["yellow_border_s_min"],
+        yellow_b_min=c["yellow_b_min"],
+        edge_erode=c["edge_erode"],
+        grade_a_yellow_pct=c["grade_a_yellow_pct"],
+        grade_b_yellow_pct=c["grade_b_yellow_pct"],
+        glare_reject_pct=c["glare_reject_pct"],
+        white_balance=WhiteBalance(
+            enabled=wb.get("enabled", False),
+            g_b=wb.get("g_b", 1.0),
+            g_g=wb.get("g_g", 1.0),
+            g_r=wb.get("g_r", 1.0),
+        ),
+    )
+
     return Config(
         paths=paths,
         training=training,
         inference=Inference(**raw["inference"]),
         curvature=Curvature(**raw["curvature"]),
-        color=Color(**raw["color"]),
+        color=color,
         defects=Defects(**raw["defects"]),
         grading=Grading(**raw["grading"]),
     )

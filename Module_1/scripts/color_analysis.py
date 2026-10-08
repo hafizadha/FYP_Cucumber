@@ -56,6 +56,20 @@ def _classify(
     return glare, yellow
 
 
+def apply_white_balance(bgr: np.ndarray, cfg: Config = _DEFAULT_CFG) -> np.ndarray:
+    """Apply the configured software white-balance gains to a BGR image.
+
+    Multiplicative per-channel gains (green-normalised) correct for illuminant
+    colour before HSV/Lab conversion. A no-op when ``color.white_balance.enabled``
+    is false. The shared Orbbec driver's auto-white-balance is never touched.
+    """
+    wb = cfg.color.white_balance
+    if not wb.enabled:
+        return bgr
+    gains = np.array([wb.g_b, wb.g_g, wb.g_r], dtype=np.float32)
+    return np.clip(bgr.astype(np.float32) * gains, 0, 255).astype(np.uint8)
+
+
 def grade_cucumber(roi_bgra: np.ndarray, cfg: Config = _DEFAULT_CFG) -> dict:
     """Grade a cucumber crop by surface colour.
 
@@ -77,6 +91,7 @@ def grade_cucumber(roi_bgra: np.ndarray, cfg: Config = _DEFAULT_CFG) -> dict:
 
     bgr = roi_bgra[:, :, :3]
     mask = roi_bgra[:, :, 3] > 0
+    bgr = apply_white_balance(bgr, cfg)
 
     if cfg.color.edge_erode > 0:
         k = cfg.color.edge_erode
@@ -158,6 +173,7 @@ def color_zone_overlay_bgr(roi_bgra: np.ndarray, cfg: Config = _DEFAULT_CFG) -> 
     """
     bgr = roi_bgra[:, :, :3]
     mask = roi_bgra[:, :, 3] > 0
+    bgr = apply_white_balance(bgr, cfg)
     rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
     lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2Lab)
     L, A, B = cv2.split(lab)
