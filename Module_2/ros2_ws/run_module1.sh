@@ -27,6 +27,7 @@ echo "[run_module1] Killing stale perception/camera processes..."
 # Every node this stack can leave behind — missing entries here leak ~1 GB per
 # rerun (torch/CUDA contexts are large), so the whole set is cleared.
 for pat in cucumber_seg_node cucumber_analysis_node cucumber_depth_node \
+           sort_controller moveit_smoke \
            orbbec_camera_node robot_hw arm_home; do
   pkill -9 -f "${pat}" 2>/dev/null || true
 done
@@ -57,6 +58,27 @@ if [[ -n "${HARDWARE_WS:-}" ]]; then
 fi
 source "${WS_DIR}/install/setup.bash"
 
+# ── Parse launch arguments first (so with_sort can set sensible defaults) ─────
+# with_sort:=true runs cucumber_control/sort_controller, which owns the grade→sort
+# loop and moves the arm. Without it, grading happens but nothing acts on it.
+# The arm's only pose is "scanning" (its startup pose), so no pose override is
+# needed when sorting is enabled.
+WITH_ARM="true"
+WITH_SORT="false"
+ARGS=("$@")
+for a in "$@"; do
+  case "$a" in
+    with_arm:=*)  WITH_ARM="${a#with_arm:=}" ;;
+    with_sort:=*) WITH_SORT="${a#with_sort:=}" ;;
+  esac
+done
+
+if [[ "${WITH_SORT}" == "true" ]]; then
+  echo "[run_module1] SORT ENABLED (sort_controller holds the 'scanning' pose)."
+else
+  echo "[run_module1] Sort DISABLED — pass with_sort:=true to move the arm after a grade."
+fi
+
 echo "[run_module1] Launching cucumber_bringup/module1_only.launch.py..."
 
 # arm_home must outlive the rest of the launch long enough to drive the arm back
@@ -66,16 +88,14 @@ echo "[run_module1] Launching cucumber_bringup/module1_only.launch.py..."
 # launch the stack without arm_home, run it as a sibling, and on shutdown signal
 # it first, wait for it to finish, and only then stop everything else.
 set -m
-ros2 launch cucumber_bringup module1_only.launch.py "$@" run_arm_home:=false \
+ros2 launch cucumber_bringup module1_only.launch.py "${ARGS[@]}" run_arm_home:=false \
   </dev/null &
 LAUNCH_PID=$!
 
 # Parse the arm_* launch arguments so the external arm_home gets the same poses.
-WITH_ARM="true"
 ARM_PARAMS=(--ros-args)
-for a in "$@"; do
+for a in "${ARGS[@]}"; do
   case "$a" in
-    with_arm:=*)          WITH_ARM="${a#with_arm:=}" ;;
     arm_start_pose:=*)    ARM_PARAMS+=(-p "start_pose:=${a#arm_start_pose:=}") ;;
     arm_stop_pose:=*)     ARM_PARAMS+=(-p "stop_pose:=${a#arm_stop_pose:=}") ;;
     arm_start_gripper:=*) ARM_PARAMS+=(-p "start_gripper:=${a#arm_start_gripper:=}") ;;

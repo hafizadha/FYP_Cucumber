@@ -62,6 +62,14 @@ def generate_launch_description() -> LaunchDescription:
             description="Enable the unused IR stream (kept off to save CPU).",
         ),
         DeclareLaunchArgument(
+            "color_fps", default_value="30",
+            description="Camera colour rate; device only supports 30 (15 makes the driver loop).",
+        ),
+        DeclareLaunchArgument(
+            "depth_fps", default_value="30",
+            description="Camera depth rate; device only supports 30.",
+        ),
+        DeclareLaunchArgument(
             "with_arm", default_value="true",
             description="Launch the AgroBot arm and home it to the scanning pose.",
         ),
@@ -85,6 +93,21 @@ def generate_launch_description() -> LaunchDescription:
             "hardware", default_value="false",
             description="Also drive the real bus servos from /joint_states.",
         ),
+        DeclareLaunchArgument(
+            "with_sort", default_value="false",
+            description=(
+                "Run sort_controller (Week 3 grade->sort FSM). Requires the arm; "
+                "the controller holds the 'scanning' pose, same as arm_home."
+            ),
+        ),
+        DeclareLaunchArgument("sort_scan_pose", default_value="scanning"),
+        DeclareLaunchArgument("sort_approach_height_m", default_value="0.08"),
+        DeclareLaunchArgument("sort_lift_height_m", default_value="0.10"),
+        DeclareLaunchArgument("sort_drop_clearance_m", default_value="0.08"),
+        DeclareLaunchArgument("sort_confidence_floor", default_value="0.5"),
+        DeclareLaunchArgument("sort_publish_scene", default_value="true"),
+        DeclareLaunchArgument("sort_constrain_orientation", default_value="true"),
+        DeclareLaunchArgument("sort_grasp_roll", default_value="3.14159"),
     ]
 
     camera = IncludeLaunchDescription(
@@ -95,6 +118,8 @@ def generate_launch_description() -> LaunchDescription:
             "camera_name": LaunchConfiguration("camera_name"),
             "depth_registration": LaunchConfiguration("depth_registration"),
             "enable_ir": LaunchConfiguration("enable_ir"),
+            "color_fps": LaunchConfiguration("color_fps"),
+            "depth_fps": LaunchConfiguration("depth_fps"),
         }.items(),
     )
 
@@ -177,5 +202,57 @@ def generate_launch_description() -> LaunchDescription:
         condition=IfCondition(LaunchConfiguration("hardware")),
     )
     actions.append(hardware)
+
+    # ── sort_controller (optional, Week 3) ───────────────────────────────────
+    try:
+        control_share = get_package_share_directory("cucumber_control")
+        control_available = True
+    except Exception:  # noqa: BLE001
+        control_available = False
+        print(
+            "[module1_only] cucumber_control not found; sort_controller skipped. "
+            "Build/source ros2_ws to enable with_sort."
+        )
+
+    if control_available:
+        sort_params = os.path.join(control_share, "config", "sort.yaml")
+        sort_controller = Node(
+            package="cucumber_control",
+            executable="sort_controller",
+            name="sort_controller",
+            output="screen",
+            parameters=[
+                sort_params,
+                {
+                    "scan_pose": ParameterValue(
+                        LaunchConfiguration("sort_scan_pose"), value_type=str
+                    ),
+                    "approach_height_m": ParameterValue(
+                        LaunchConfiguration("sort_approach_height_m"), value_type=float
+                    ),
+                    "lift_height_m": ParameterValue(
+                        LaunchConfiguration("sort_lift_height_m"), value_type=float
+                    ),
+                    "drop_clearance_m": ParameterValue(
+                        LaunchConfiguration("sort_drop_clearance_m"), value_type=float
+                    ),
+                    "confidence_floor": ParameterValue(
+                        LaunchConfiguration("sort_confidence_floor"), value_type=float
+                    ),
+                    "publish_scene": ParameterValue(
+                        LaunchConfiguration("sort_publish_scene"), value_type=bool
+                    ),
+                    "constrain_orientation": ParameterValue(
+                        LaunchConfiguration("sort_constrain_orientation"), value_type=bool
+                    ),
+                    "grasp_roll": ParameterValue(
+                        LaunchConfiguration("sort_grasp_roll"), value_type=float
+                    ),
+                },
+            ],
+            condition=IfCondition(LaunchConfiguration("with_sort")),
+        )
+        # Give move_group + camera a head start before the FSM homes to scanning.
+        actions.append(TimerAction(period=10.0, actions=[sort_controller]))
 
     return LaunchDescription(actions)

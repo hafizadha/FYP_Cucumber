@@ -14,7 +14,7 @@ Agent reference / working checklist. 7-week plan, 3–4 working days per week.
 
 ```
             ┌────────────────────────────────┐
-            │  GRADING  (arm at grading pose) │◄─────────────────┐
+            │  SCANNING (arm at scan pose)    │◄─────────────────┐
             │  camera scanning for cucumber   │                  │
             └───────────────┬────────────────┘                  │
                             │ detect (limit to ONE cucumber)     │ sort complete
@@ -64,11 +64,11 @@ camera driver (orbbec_camera gemini.launch.xml / usb_cam fallback)
                                │ GradeResult
                                ▼
 ┌─ sort_controller (owns the loop FSM) ───────────────────────────┐
-│  INIT     → move arm to GRADING pose (joints you provide)       │
+│  INIT     → move arm to the SCANNING pose (same as arm_home)    │
 │  SCANNING → enable perception; wait for GradeResult             │
 │  SORTING  → disable perception (latch) → MoveIt IK pose goals:  │
 │             pre-grasp → grasp → lift → above_bin(grade) → drop  │
-│  → back to GRADING pose → SCANNING (next cucumber)              │
+│  → back to SCANNING pose → SCANNING (next cucumber)             │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
@@ -190,21 +190,23 @@ on shutdown; real-joint bringup added (`agrobot_scene robot_hw` +
 
 ## Week 3 (3–4 days) — Grasp computation + IK interface + sort_controller
 
-- [~] Grasp computation in perception: mask centroid + median-pooled depth → camera_optical 3D → `base_link` via TF; tilt from spine orientation.
-      **Camera-frame half done:** `cucumber_depth_node` back-projects the mask
-      centroid (median-pooled depth) and publishes `Depth3DResult` on
-      `/cucumber/depth_result` in `camera_color_optical_frame`. `base_link` TF
-      pending. Details: `WEEK_2_LOG.md` §6d.
-- [~] Publish `GradeResult {grade, pick_xyz, pick_angle_rad}` — still zero
-      placeholders; the 3D point currently goes out on `/cucumber/depth_result`
-      (camera frame) until the `base_link` TF lands.
-- [ ] Refactor `pick_place.py` into `moveit_interface.py` with `plan_to_pose(PoseStamped)` using a **pose constraint** (not `JointConstraint`).
-- [ ] Verify MoveIt solves IK and the arm reaches an arbitrary xyz.
-- [ ] `sort_controller` FSM node: INIT → GRADING (move arm to pose) → SCANNING (enable perception) → SORTING (disable perception, execute pick/place) → back to GRADING.
-- [ ] Grasp sequence as Cartesian poses: `pre-grasp (pick_xyz + approach height)` → `grasp` → `lift` → `above_bin(grade)` → `release`.
-- [ ] Gripper open/close via JTC (unchanged — 2-joint gripper).
-- [ ] Grade→bin pose mapping from `scene_setup.py` bin coordinates.
-- [ ] Safety: no `GradeResult` = no motion.
+> **Detailed plan:** `Module_2/WEEK_3_PLAN.md` (work packages WP1–WP7, contracts,
+> verification). This section is the master checklist.
+
+- [x] Grasp computation in perception: mask centroid + median-pooled depth → camera_optical 3D → `base_link` via TF; tilt from spine orientation.
+      `cucumber_depth_node` now TF-transforms the point into `base_link` and the
+      analysis node attaches it to `GradeResult.pick_xyz`/`pick_angle_rad`.
+      Details: `WEEK_3_LOG.md` §2.
+- [x] Publish `GradeResult {grade, pick_xyz, pick_angle_rad}` — real values;
+      `no_grasp` flag when no fresh depth. Details: `WEEK_3_LOG.md` §3.
+- [x] `moveit_interface.py` with `plan_to_pose(PoseStamped)` using a **pose constraint** (not `JointConstraint`).
+- [~] Verify MoveIt solves IK and the arm reaches an arbitrary xyz —
+      `moveit_smoke` entry point added; needs a live MoveIt run to confirm.
+- [x] `sort_controller` FSM node: INIT (move arm to `scanning`) → SCANNING (enable perception) → SORTING (disable perception, execute pick/place) → back to SCANNING.
+- [x] Grasp sequence as Cartesian poses: `pre-grasp (pick_xyz + approach height)` → `grasp` → `lift` → `above_bin(grade)` → `release`.
+- [x] Gripper open/close via JTC (unchanged — 2-joint gripper; grasp closure tunable).
+- [x] Grade→bin pose mapping from `scene_setup.py` bin coordinates.
+- [x] Safety: no (valid) `GradeResult` = no motion (`actionable_grade` gate).
 
 **Also delivered (pre-Week-3):** grade-analysis inspection images
 (`save_output_images`, `WEEK_2_LOG.md` §6c) and a large Jetson-Orin performance
@@ -212,7 +214,7 @@ pass with no accuracy change — slimmed `CucumberDetection` (no full-res mask),
 lazy defect model, lean defaults, and a corrected stale-process kill list
 (`WEEK_2_LOG.md` §6e).
 
-**Done:** real camera → arm moves to grading pose, then IK-sorts to correct bin in RViz (no Gazebo).
+**Done:** real camera → arm holds `scanning`, then IK-sorts to correct bin in RViz (no Gazebo).
 
 ---
 

@@ -39,13 +39,21 @@ def generate_launch_description() -> LaunchDescription:
         ),
         DeclareLaunchArgument("color_width", default_value="640"),
         DeclareLaunchArgument("color_height", default_value="480"),
+        # NOTE: this device only exposes a 30 fps profile — 15 fps makes the SDK
+        # fail with "No matched video stream profile found" and the driver loops
+        # on "device not connected". Keep the stock (gemini.launch.xml) rates.
         DeclareLaunchArgument(
-            "color_fps", default_value="15",
-            description="Pipeline consumes ~10 Hz; 15 fps halves decode work.",
+            "color_fps", default_value="30",
+            description="Device-supported colour rate (stock gemini.launch.xml=30).",
         ),
+        DeclareLaunchArgument("color_format", default_value="MJPG"),
         DeclareLaunchArgument("depth_width", default_value="640"),
         DeclareLaunchArgument("depth_height", default_value="400"),
-        DeclareLaunchArgument("depth_fps", default_value="15"),
+        DeclareLaunchArgument(
+            "depth_fps", default_value="30",
+            description="Device-supported depth rate (stock gemini.launch.xml=30).",
+        ),
+        DeclareLaunchArgument("depth_format", default_value="Y11"),
         DeclareLaunchArgument("publish_tf", default_value="true"),
         DeclareLaunchArgument("tf_publish_rate", default_value="10.0"),
     ]
@@ -61,9 +69,11 @@ def generate_launch_description() -> LaunchDescription:
             "color_width": LaunchConfiguration("color_width"),
             "color_height": LaunchConfiguration("color_height"),
             "color_fps": LaunchConfiguration("color_fps"),
+            "color_format": LaunchConfiguration("color_format"),
             "depth_width": LaunchConfiguration("depth_width"),
             "depth_height": LaunchConfiguration("depth_height"),
             "depth_fps": LaunchConfiguration("depth_fps"),
+            "depth_format": LaunchConfiguration("depth_format"),
             "publish_tf": LaunchConfiguration("publish_tf"),
             "tf_publish_rate": LaunchConfiguration("tf_publish_rate"),
         }.items(),

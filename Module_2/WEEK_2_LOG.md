@@ -216,7 +216,10 @@ grade `B / STRAIGHT / A` identical before vs after):
   `.tobytes()` and `np.asarray` → `np.frombuffer` (send 8.2 → 0.24 ms, receive
   28 → 0.04 ms).
 - Viewer / IO defaults off (`publish_vis`, `show_window`, `save_output_images`);
-  camera 15 fps; IR disabled; RViz opt-in (`arm_rviz`, default false).
+  IR disabled; RViz opt-in (`arm_rviz`, default false). **Correction (Week 3):**
+  camera fps must stay **30** — this device exposes no 15 fps profile, so the
+  earlier "camera 15 fps" change made the driver loop on
+  `checkConnectTimer: device not connected` (see `WEEK_3_LOG.md`, `README.md` §6).
 - Defect stack (torch/CUDA, ~700 MB) is imported + loaded **lazily on the first
   grade** and freed after `defect_model_idle_unload_s` (30 s). Analysis-node idle
   RSS ≈1117 → ≈274 MB.

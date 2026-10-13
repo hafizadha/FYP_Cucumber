@@ -11,9 +11,12 @@ mask centroid to a 3D point:
     X    = (u - cx) * Z / fx
     Y    = (v - cy) * Z / fy
 
-The point is published in the **camera optical frame** (``camera_frame``).
-The ``camera_optical -> base_link`` TF lookup (for the arm's ``pick_xyz``) is
-the next Week 3 step; here the point stays in the camera frame.
+The point is then transformed from the **camera optical frame**
+(``camera_frame``) into the arm's ``target_frame`` (default ``base_link``) via TF
+so the published XYZ is directly usable as the arm's ``pick_xyz``. The camera is
+mounted on the arm (``camera_link`` is a fixed child of ``link_5``), so the full
+``camera_color_optical_frame -> base_link`` chain resolves at runtime — no extra
+static transform is needed in simulation.
 
 Publishes:
 
@@ -33,11 +36,16 @@ import math
 import cv2
 import numpy as np
 import rclpy
+import tf2_ros
 from cv_bridge import CvBridge
+from geometry_msgs.msg import PointStamped
+from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
+from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image
+from tf2_geometry_msgs import do_transform_point
 
 from cucumber_msgs.msg import CucumberDetection, Depth3DResult
 
@@ -59,6 +67,13 @@ class CucumberDepthNode(Node):
         self.declare_parameter("color_topic", "/camera/color/image_raw")
         self.declare_parameter("camera_info_topic", "/camera/color/camera_info")
         self.declare_parameter("camera_frame", "camera_color_optical_frame")
+        # Arm frame the XYZ is transformed into (via TF) for direct use as
+        # pick_xyz. Empty => keep the camera frame (no TF lookup).
+        self.declare_parameter("target_frame", "base_link")
+        self.declare_parameter("tf_timeout_s", 0.1)
+        # If the TF lookup fails, publish the un-transformed camera-frame point
+        # (with header.frame_id = camera_frame) instead of dropping the result.
+        self.declare_parameter("fallback_to_camera_frame", True)
         self.declare_parameter("depth_scale", 0.001)
         self.declare_parameter("min_depth_m", 0.1)
         self.declare_parameter("max_depth_m", 3.0)
@@ -70,6 +85,11 @@ class CucumberDepthNode(Node):
         self._color_topic = self.get_parameter("color_topic").value
         self._camera_info_topic = self.get_parameter("camera_info_topic").value
         self._camera_frame = str(self.get_parameter("camera_frame").value)
+        self._target_frame = str(self.get_parameter("target_frame").value).strip()
+        self._tf_timeout = float(self.get_parameter("tf_timeout_s").value)
+        self._fallback_camera = bool(
+            self.get_parameter("fallback_to_camera_frame").value
+        )
         self._depth_scale = float(self.get_parameter("depth_scale").value)
         self._min_depth = float(self.get_parameter("min_depth_m").value)
         self._max_depth = float(self.get_parameter("max_depth_m").value)
@@ -82,6 +102,12 @@ class CucumberDepthNode(Node):
         self._depth_encoding = ""
         self._color: np.ndarray | None = None
         self._window_error_logged = False
+        self._tf_error_logged = False
+        self._tf_ok_logged = False
+
+        # TF: camera_optical -> base_link (camera is a fixed child of link_5).
+        self._tf_buffer = tf2_ros.Buffer()
+        self._tf_listener = tf2_ros.TransformListener(self._tf_buffer, self)
 
         self._depth_pub = self.create_publisher(
             Depth3DResult, "/cucumber/depth_result", 10
@@ -198,16 +224,70 @@ class CucumberDepthNode(Node):
         distance = math.sqrt(x * x + y * y + z * z)
         tilt = self._tilt_angle(gx, gy)
 
-        self._publish_depth_result(msg, x, y, z, tilt)
+        bx, by, bz, frame_id = self._resolve_point(msg.header, x, y, z)
+
+        self._publish_depth_result(msg, bx, by, bz, tilt, frame_id)
         if self._publish_vis or self._show_window:
             self._annotate(
-                msg, roi, crop_mask, (u, v), x, y, z, distance, True
+                msg, roi, crop_mask, (u, v), bx, by, bz, distance, frame_id, True
             )
 
         self.get_logger().info(
-            "Depth %s: (X %.3f, Y %.3f, Z %.3f) m  dist %.3f m  tilt %.1f deg"
-            % (msg.instance_id, x, y, z, distance, math.degrees(tilt))
+            "Depth %s [%s]: (X %.3f, Y %.3f, Z %.3f) m  dist %.3f m  tilt %.1f deg"
+            % (msg.instance_id, frame_id, bx, by, bz, distance, math.degrees(tilt))
         )
+
+    def _resolve_point(
+        self, header, x: float, y: float, z: float
+    ) -> tuple[float, float, float, str]:
+        """Transform a camera-optical point into ``target_frame`` via TF.
+
+        Falls back to the untransformed camera-frame point when TF is
+        unavailable (and ``fallback_to_camera_frame``), or when no target frame
+        is configured. Returns ``(x, y, z, frame_id)``.
+        """
+        if not self._target_frame or self._target_frame == self._camera_frame:
+            return x, y, z, self._camera_frame
+
+        pt = PointStamped()
+        pt.header = header
+        pt.header.frame_id = self._camera_frame
+        pt.point.x, pt.point.y, pt.point.z = float(x), float(y), float(z)
+
+        transform = None
+        try:
+            transform = self._tf_buffer.lookup_transform(
+                self._target_frame, self._camera_frame, header.stamp,
+                timeout=Duration(seconds=self._tf_timeout),
+            )
+        except (tf2_ros.LookupException, tf2_ros.ConnectivityException,
+                tf2_ros.ExtrapolationException):
+            # Stamp may be slightly behind the TF buffer; retry at latest.
+            try:
+                transform = self._tf_buffer.lookup_transform(
+                    self._target_frame, self._camera_frame, Time(),
+                    timeout=Duration(seconds=self._tf_timeout),
+                )
+            except Exception as exc:  # noqa: BLE001
+                if not self._tf_error_logged:
+                    self.get_logger().warn(
+                        f"No TF {self._camera_frame} -> {self._target_frame} "
+                        f"({exc}); publishing camera-frame point."
+                    )
+                    self._tf_error_logged = True
+                if self._fallback_camera:
+                    return x, y, z, self._camera_frame
+                return 0.0, 0.0, 0.0, self._camera_frame
+
+        if not self._tf_ok_logged:
+            self.get_logger().info(
+                f"TF {self._camera_frame} -> {self._target_frame} OK; "
+                "publishing base-frame pick point."
+            )
+            self._tf_ok_logged = True
+
+        out = do_transform_point(pt, transform)
+        return out.point.x, out.point.y, out.point.z, self._target_frame
 
     def _tilt_angle(self, xs: np.ndarray, ys: np.ndarray) -> float:
         """Major-axis orientation of the mask, wrapped to [-pi/2, pi/2]."""
@@ -226,11 +306,12 @@ class CucumberDepthNode(Node):
     # ── outputs ───────────────────────────────────────────────────────────────
 
     def _publish_depth_result(
-        self, msg: CucumberDetection, x: float, y: float, z: float, tilt: float
+        self, msg: CucumberDetection, x: float, y: float, z: float, tilt: float,
+        frame_id: str,
     ) -> None:
         out = Depth3DResult()
         out.header = msg.header
-        out.header.frame_id = self._camera_frame
+        out.header.frame_id = frame_id
         out.instance_id = msg.instance_id
         out.centroid_xyz.x = float(x)
         out.centroid_xyz.y = float(y)
@@ -249,6 +330,7 @@ class CucumberDepthNode(Node):
         y: float,
         z: float,
         distance: float,
+        frame_id: str,
         have_depth: bool,
     ) -> None:
         w, h = int(msg.image_width), int(msg.image_height)
@@ -281,7 +363,7 @@ class CucumberDepthNode(Node):
 
         if have_depth:
             label = f"cucumber {msg.confidence:.2f} | {z:.2f}m (dist {distance:.2f}m)"
-            xyz_text = f"X:{x:.3f} Y:{y:.3f} Z:{z:.3f} m"
+            xyz_text = f"[{frame_id}] X:{x:.3f} Y:{y:.3f} Z:{z:.3f} m"
         else:
             label = f"cucumber {msg.confidence:.2f} | no depth"
             xyz_text = ""

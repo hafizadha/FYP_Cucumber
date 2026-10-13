@@ -26,6 +26,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
+from std_msgs.msg import Bool
 
 from cucumber_msgs.msg import CucumberDetection, GradeResult
 
@@ -60,6 +61,10 @@ class CucumberSegNode(Node):
         # Optional GPU saving: pause inference for this long after a grade is
         # published (arm is sorting). 0.0 = never pause (default, no timing change).
         self.declare_parameter("pause_after_grade_s", 0.0)
+        # Scan latch: sort_controller publishes false on this topic while
+        # SORTING so YOLO idles (no detections while the arm moves).
+        self.declare_parameter("scan_enable_topic", "/cucumber/scan_enable")
+        self.declare_parameter("scan_enabled", True)
 
         self._color_topic = self.get_parameter("color_topic").value
         self._weights = self.get_parameter("weights").value
@@ -75,6 +80,8 @@ class CucumberSegNode(Node):
             self.get_parameter("pause_after_grade_s").value
         )
         self._paused_until = 0.0
+        self._scan_enable_topic = self.get_parameter("scan_enable_topic").value
+        self._scan_enabled = bool(self.get_parameter("scan_enabled").value)
 
         # Empty weights (e.g. the YAML default) => resolve from Module_1/config.yaml.
         if not self._weights:
@@ -108,6 +115,11 @@ class CucumberSegNode(Node):
                 GradeResult, "/cucumber/grade_result", self._on_grade, 10
             )
 
+        # Scan latch: sort_controller publishes false during SORTING.
+        self.create_subscription(
+            Bool, self._scan_enable_topic, self._on_scan_enable, 10
+        )
+
         self._period = 1.0 / self._rate_hz if self._rate_hz > 0.0 else 0.0
         self._last_proc = 0.0
         self.get_logger().info(f"Subscribed to colour topic: {self._color_topic}")
@@ -117,7 +129,17 @@ class CucumberSegNode(Node):
     def _on_grade(self, msg: GradeResult) -> None:
         self._paused_until = time.monotonic() + self._pause_after_grade_s
 
+    def _on_scan_enable(self, msg: Bool) -> None:
+        enabled = bool(msg.data)
+        if enabled != self._scan_enabled:
+            self.get_logger().info(
+                f"Scan {'enabled' if enabled else 'disabled'} (sort latch)."
+            )
+        self._scan_enabled = enabled
+
     def _on_image(self, msg: Image) -> None:
+        if not self._scan_enabled:
+            return
         now = time.monotonic()
         if now < self._paused_until:
             return

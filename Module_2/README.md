@@ -68,6 +68,34 @@ HARDWARE_WS=/home/robotic/workspaces/cocoabot_ws \
 - The servo board is on `/dev/stm32` (baud 1 000 000); the udev rule
   `99-ttyACM0.rules` handles the STM32 link.
 
+## 3c. Run the sort loop (Week 3, grade → IK sort)
+
+> **A grade alone does not move the arm.** The arm moves only when
+> `sort_controller` is running — i.e. launch with **`with_sort:=true`** (default
+> is `false`). Without it, `/cucumber/grade_result` is published but nothing
+> consumes it, so the robot just sits at the **`scanning`** pose.
+
+Adds `sort_controller` (computes nothing itself — it consumes
+`/cucumber/grade_result.pick_xyz` and drives MoveIt IK to the correct bin):
+
+```bash
+cd Module_2/ros2_ws
+ORBBEC_WS=/home/robotic/workspaces/ros2_ws \
+  ./run_module1.sh with_sort:=true
+```
+
+`run_module1.sh` prints `SORT ENABLED`. The arm holds the **`scanning`** pose
+(the same startup pose `arm_home` uses to point the camera at the tray) while it
+waits for a cucumber. If a grade is ignored, `sort_controller` logs the reason
+(`no_grasp`, `low_confidence`, `invalid_pick`, ...).
+
+- `with_sort:=true` launches `cucumber_control/sort_controller` after move_group.
+- Standalone alternative (MoveIt + perception already up):
+  `ros2 launch cucumber_control sort_demo.launch.py`.
+- Verify IK to an arbitrary point: `ros2 run cucumber_control moveit_smoke --xyz 0.5 0 0.25`.
+
+Details: `WEEK_3_LOG.md`; plan: `WEEK_3_PLAN.md`.
+
 ## 4. Run the arm alone (no camera)
 
 ```bash
@@ -85,7 +113,10 @@ ros2 run agrobot_scene pick_place --bin a            # a / b / c
 ```bash
 cd Module_2/ros2_ws && ./scripts/verify_camera.sh    # topics, rates, TF
 ros2 topic echo /cucumber/detections --once           # one detection
-ros2 topic echo /cucumber/grade_result                # stable ROI -> A/B/C
+ros2 run tf2_ros tf2_echo base_link camera_color_optical_frame   # Week 3 TF
+ros2 topic echo /cucumber/depth_result                # base_link XYZ (pick point)
+ros2 topic echo /cucumber/grade_result                # grade + pick_xyz + pick_angle_rad
+ros2 topic echo /cucumber/scan_enable                 # false during SORTING
 ros2 run rqt_image_view rqt_image_view                # pick /cucumber/vis_frame
 ```
 
@@ -97,5 +128,11 @@ annotated frame on `/cucumber/vis_frame`, with the arm at the scanning pose.
 
 - **`orbbec_camera` not found** — source the Orbbec workspace or set `ORBBEC_WS`.
 - **No detections** — check `/camera/color/image_raw` is streaming and lower `conf`.
+- **`checkConnectTimer: device not connected` loop** — the driver could not open a
+  stream profile. This device only exposes a **30 fps** profile, so do **not** set
+  `color_fps`/`depth_fps` to 15 (the SDK fails `No matched video stream profile
+  found` → `startDevice failed`). Keep the default 30, or pass
+  `color_fps:=30 depth_fps:=30`. Also check the USB link (a bad cable / USB-2 hub
+  shows `Cannot enable. Maybe the USB cable is bad?` in `dmesg`).
 - **Arm skipped** — build/source `agrobot_sim_ws`, or use `with_arm:=false` for vision only.
 - **Gazebo/MoveIt stuck between runs** — `pkill -9 -f "gzserver|gzclient|move_group|rviz2"` and relaunch.

@@ -33,6 +33,8 @@
     # Pause YOLO for this long after a grade is published (arm is sorting).
     # 0.0 = never pause (default; identical loop timing).
     pause_after_grade_s: 0.0
+    # Scan latch: sort_controller publishes false while SORTING (YOLO idles).
+    scan_enable_topic: /cucumber/scan_enable
 
 # Week 2 — temporal-settle gate + ROI analysis + grade (cucumber_analysis_node).
 # Crops the ROI only once the single detection has been still for
@@ -41,6 +43,16 @@
 /cucumber_analysis_node:
   ros__parameters:
     detections_topic: /cucumber/detections
+    # Grasp source: the depth node's base-frame 3D point (Week 3).
+    depth_result_topic: /cucumber/depth_result
+    # A depth result older than this is stale => GradeResult gets pick_xyz=0 and
+    # the no_grasp flag (sort_controller then will not move).
+    grasp_max_age_s: 0.5
+    # Only attach a grasp when the depth point is in this arm frame (a
+    # camera-frame fallback must not be sent as pick_xyz).
+    grasp_frame: base_link
+    # Mirror the sort latch so in-flight detections can't grade mid-sort.
+    scan_enable_topic: /cucumber/scan_enable
 
     # N consecutive still frames required before freezing the ROI.
     settle_frames: 5
@@ -79,9 +91,15 @@
     depth_topic: /camera/depth/image_raw
     color_topic: /camera/color/image_raw
     camera_info_topic: /camera/color/camera_info
-    # Optical frame the published XYZ is expressed in (TF to base_link is the
-    # next Week 3 step; keep the point in the camera frame for now).
+    # Optical frame the raw back-projected point is computed in.
     camera_frame: camera_color_optical_frame
+    # Arm frame the point is TF-transformed into for direct use as pick_xyz.
+    # Empty => keep the camera frame (no TF lookup).
+    target_frame: base_link
+    # TF lookup timeout (s); falls back to the latest transform, then the camera
+    # frame, so a stamp that is slightly behind the buffer still publishes.
+    tf_timeout_s: 0.1
+    fallback_to_camera_frame: true
     # 16UC1 mm -> m. Overridden to 1.0 automatically for 32FC1 depth.
     depth_scale: 0.001
     min_depth_m: 0.1

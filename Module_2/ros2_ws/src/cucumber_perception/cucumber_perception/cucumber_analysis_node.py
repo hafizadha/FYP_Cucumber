@@ -36,12 +36,14 @@ import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from std_msgs.msg import Bool
 
 from cucumber_msgs.msg import (
     ColourResult,
     CucumberDetection,
     CurvatureResult,
     DefectResult,
+    Depth3DResult,
     GradeResult,
 )
 
@@ -62,6 +64,13 @@ class CucumberAnalysisNode(Node):
         super().__init__("cucumber_analysis_node")
 
         self.declare_parameter("detections_topic", "/cucumber/detections")
+        self.declare_parameter("depth_result_topic", "/cucumber/depth_result")
+        # A depth result older than this (s) is treated as stale => no grasp.
+        self.declare_parameter("grasp_max_age_s", 0.5)
+        # Only attach a grasp when the depth point is in this arm frame; a
+        # camera-frame fallback point must never be sent as pick_xyz.
+        self.declare_parameter("grasp_frame", "base_link")
+        self.declare_parameter("scan_enable_topic", "/cucumber/scan_enable")
         self.declare_parameter("settle_frames", 5)
         self.declare_parameter("settle_eps_centroid_px", 5.0)
         self.declare_parameter("settle_eps_area_frac", 0.05)
@@ -77,6 +86,10 @@ class CucumberAnalysisNode(Node):
         self.declare_parameter("output_dir", "")
 
         self._detections_topic = self.get_parameter("detections_topic").value
+        self._depth_result_topic = self.get_parameter("depth_result_topic").value
+        self._grasp_max_age_s = float(self.get_parameter("grasp_max_age_s").value)
+        self._grasp_frame = str(self.get_parameter("grasp_frame").value)
+        self._scan_enable_topic = self.get_parameter("scan_enable_topic").value
         settle_frames = int(self.get_parameter("settle_frames").value)
         eps_centroid = float(self.get_parameter("settle_eps_centroid_px").value)
         eps_area = float(self.get_parameter("settle_eps_area_frac").value)
@@ -159,6 +172,10 @@ class CucumberAnalysisNode(Node):
         # ── state ─────────────────────────────────────────────────────────────
         self._latched = False
         self._last_detection = 0.0
+        # Freshest depth result: dict(x, y, z, tilt, frame, instance_id, t).
+        self._last_depth: dict | None = None
+        # Scan latch mirrored from sort_controller.
+        self._scan_enabled = True
 
         # ── ROS I/O ───────────────────────────────────────────────────────────
         self._curv_pub = self.create_publisher(
@@ -175,6 +192,15 @@ class CucumberAnalysisNode(Node):
         )
         self._sub = self.create_subscription(
             CucumberDetection, self._detections_topic, self._on_detection, 10
+        )
+        # Grasp source: the depth node's base-frame 3D point (Week 3).
+        self._depth_sub = self.create_subscription(
+            Depth3DResult, self._depth_result_topic, self._on_depth_result, 10
+        )
+        # Mirror the sort latch so in-flight detections can't trigger a grade
+        # while the arm is sorting (belt-and-braces with the seg-node latch).
+        self._scan_sub = self.create_subscription(
+            Bool, self._scan_enable_topic, self._on_scan_enable, 10
         )
         self.create_timer(1.0 / timer_rate, self._on_timer)
 
@@ -200,7 +226,7 @@ class CucumberAnalysisNode(Node):
         now = time.monotonic()
         self._last_detection = now
 
-        if self._latched:
+        if not self._scan_enabled or self._latched:
             return
 
         parsed = self._parse(msg)
@@ -216,6 +242,47 @@ class CucumberAnalysisNode(Node):
         self._run_analysis(msg, roi)
         self._gate.reset()
         self._latched = True  # wait for the cucumber to leave before re-grading
+
+    def _on_depth_result(self, msg: Depth3DResult) -> None:
+        self._last_depth = {
+            "x": float(msg.centroid_xyz.x),
+            "y": float(msg.centroid_xyz.y),
+            "z": float(msg.centroid_xyz.z),
+            "tilt": float(msg.tilt_angle_rad),
+            "frame": msg.header.frame_id,
+            "instance_id": msg.instance_id,
+            "t": time.monotonic(),
+        }
+
+    def _on_scan_enable(self, msg: Bool) -> None:
+        enabled = bool(msg.data)
+        if enabled == self._scan_enabled:
+            return
+        self._scan_enabled = enabled
+        if not enabled:
+            # Perception paused for a sort: drop settle/latch state so the next
+            # cucumber starts clean.
+            self._gate.reset()
+            self._latched = False
+        self.get_logger().info(
+            f"Scan {'enabled' if enabled else 'disabled'}."
+        )
+
+    def _fresh_grasp(self) -> dict | None:
+        """Latest depth result if it is recent enough to be the grasp target."""
+        d = self._last_depth
+        if d is None:
+            return None
+        if (time.monotonic() - d["t"]) > self._grasp_max_age_s:
+            return None
+        # The point must be in the arm frame — a camera-frame fallback point
+        # would otherwise be sent as pick_xyz and drive the arm to a wrong place.
+        if self._grasp_frame and d["frame"] != self._grasp_frame:
+            return None
+        # Guard against an all-zero (unresolved) base-frame point.
+        if abs(d["x"]) < 1e-9 and abs(d["y"]) < 1e-9 and abs(d["z"]) < 1e-9:
+            return None
+        return d
 
     def _on_timer(self) -> None:
         now = time.monotonic()
@@ -517,10 +584,32 @@ class CucumberAnalysisNode(Node):
         out.header = header
         out.instance_id = instance_id
         out.grade = grade
-        # pick_xyz / pick_angle_rad intentionally left at zero placeholders
-        # (grasp computation from depth is Week 3).
         out.confidence = float(conf)
         out.flags = list(flags)
+
+        # Grasp target from the depth node's base-frame 3D point (Week 3).
+        grasp = self._fresh_grasp()
+        if grasp is not None:
+            out.pick_xyz.x = float(grasp["x"])
+            out.pick_xyz.y = float(grasp["y"])
+            out.pick_xyz.z = float(grasp["z"])
+            out.pick_angle_rad = float(grasp["tilt"])
+        else:
+            # No fresh 3D point => no grasp target. sort_controller must not move.
+            out.pick_xyz.x = out.pick_xyz.y = out.pick_xyz.z = 0.0
+            out.pick_angle_rad = 0.0
+            out.flags.append("no_grasp")
+            d = self._last_depth
+            self.get_logger().warn(
+                "No usable grasp: "
+                + (
+                    "no depth_result received yet"
+                    if d is None
+                    else f"depth stale/other frame (frame='{d['frame']}', "
+                    f"need '{self._grasp_frame}')"
+                )
+                + " -> GradeResult.pick_xyz=0 (no_grasp)."
+            )
         self._grade_pub.publish(out)
 
 
