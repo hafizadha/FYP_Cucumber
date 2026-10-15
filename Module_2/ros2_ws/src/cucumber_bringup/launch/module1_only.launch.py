@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 """
-Module 1 vision bringup: camera + cucumber_perception (+ AgroBot arm).
+Module 1 vision bringup: camera + cucumber_perception (+ cocoabot arm).
 
 PLAN.md Week 1 / Week 4: establishes real perception before arm integration.
 
-By default (``with_arm:=true``) this also launches the AgroBot MoveIt stack from
-``agrobot_sim_ws``, homes the arm to the ``scanning`` pose and sets the gripper
-to ``partial_open``; on shutdown the gripper ``close``s and the arm returns to
-``rest``. The arm requires the ``agrobot_sim_ws`` workspace to be
-sourced (``run_module1.sh`` does this automatically); if the packages are not
-found, the arm is skipped with a warning and vision still runs.
+By default (``with_arm:=true``) this also launches the cocoabot MoveIt stack
+(``cocoabot_moveit_config`` from ``cocoabot_ws``), homes the arm to the
+``scanning`` pose and sets the gripper to ``partial_open``; on shutdown the
+gripper ``close``s and the arm returns to ``rest``. The arm requires
+``cocoabot_ws`` to be sourced (``run_module1.sh`` does this automatically);
+if the packages are not found, the arm is skipped with a warning and vision
+still runs. ``cocoabot_ws`` is read-only: only its packages are included.
 
 Pass ``hardware:=true`` to also drive the real bus servos: it includes
-``hardware.launch.py`` (``ros_robot_controller`` board + ``robot_hw`` bridge),
-which mirrors ``/joint_states`` onto the physical arm.
+``hardware.launch.py`` (``ros_robot_controller`` board + ``robot_arm_controller``
+bridge), which mirrors ``/joint_states`` onto the physical arm.
 """
 from __future__ import annotations
 
@@ -71,7 +72,7 @@ def generate_launch_description() -> LaunchDescription:
         ),
         DeclareLaunchArgument(
             "with_arm", default_value="true",
-            description="Launch the AgroBot arm and home it to the scanning pose.",
+            description="Launch the cocoabot arm and home it to the scanning pose.",
         ),
         DeclareLaunchArgument("arm_start_pose", default_value="scanning"),
         DeclareLaunchArgument("arm_stop_pose", default_value="rest"),
@@ -103,9 +104,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("sort_scan_pose", default_value="scanning"),
         DeclareLaunchArgument("sort_approach_height_m", default_value="0.08"),
         DeclareLaunchArgument("sort_lift_height_m", default_value="0.10"),
-        DeclareLaunchArgument("sort_drop_clearance_m", default_value="0.08"),
         DeclareLaunchArgument("sort_confidence_floor", default_value="0.5"),
-        DeclareLaunchArgument("sort_publish_scene", default_value="true"),
         DeclareLaunchArgument("sort_constrain_orientation", default_value="true"),
         DeclareLaunchArgument("sort_grasp_roll", default_value="3.14159"),
     ]
@@ -147,28 +146,27 @@ def generate_launch_description() -> LaunchDescription:
 
     actions = args + [camera, perception]
 
-    # ── AgroBot arm bringup (optional) ────────────────────────────────────────
+    # ── cocoabot arm bringup (optional, from cocoabot_ws) ─────────────────────
     try:
-        agrobot_share = get_package_share_directory("agrobot_moveit_config")
-        get_package_share_directory("agrobot_scene")
+        cocoabot_share = get_package_share_directory("cocoabot_moveit_config")
         arm_available = True
     except Exception:  # noqa: BLE001
         arm_available = False
         print(
-            "[module1_only] agrobot packages not found; skipping arm bringup. "
-            "Source agrobot_sim_ws/install/setup.bash or use run_module1.sh."
+            "[module1_only] cocoabot_moveit_config not found; skipping arm bringup. "
+            "Source cocoabot_ws/install/setup.bash or use run_module1.sh."
         )
 
     if arm_available:
         arm_demo = IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
-                os.path.join(agrobot_share, "launch", "demo.launch.py")
+                os.path.join(cocoabot_share, "launch", "demo.launch.py")
             ),
             launch_arguments={"use_rviz": LaunchConfiguration("arm_rviz")}.items(),
             condition=IfCondition(LaunchConfiguration("with_arm")),
         )
         arm_home = Node(
-            package="agrobot_scene",
+            package="cucumber_control",
             executable="arm_home",
             name="arm_home",
             output="screen",
@@ -233,14 +231,8 @@ def generate_launch_description() -> LaunchDescription:
                     "lift_height_m": ParameterValue(
                         LaunchConfiguration("sort_lift_height_m"), value_type=float
                     ),
-                    "drop_clearance_m": ParameterValue(
-                        LaunchConfiguration("sort_drop_clearance_m"), value_type=float
-                    ),
                     "confidence_floor": ParameterValue(
                         LaunchConfiguration("sort_confidence_floor"), value_type=float
-                    ),
-                    "publish_scene": ParameterValue(
-                        LaunchConfiguration("sort_publish_scene"), value_type=bool
                     ),
                     "constrain_orientation": ParameterValue(
                         LaunchConfiguration("sort_constrain_orientation"), value_type=bool

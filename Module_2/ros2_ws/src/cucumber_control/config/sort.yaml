@@ -19,18 +19,17 @@
     # Gripper-down base roll (pi); yaw comes from GradeResult.pick_angle_rad.
     grasp_roll: 3.14159
 
-    # Grasp / drop sequence (metres).
+    # Grasp sequence (metres). Drop to a bin uses the hardcoded
+    # sort_to_bin_<grade> joint pose in moveit_interface.ARM_POSES.
     approach_height_m: 0.08
     lift_height_m: 0.10
     grasp_depth_offset_m: 0.0
-    drop_clearance_m: 0.08
     # Clamp a noisy pick height to the tray plane.
     tray_z: 0.0
     tray_z_tol_m: 0.03
 
     # Safety: only act on a confident, valid, graspable grade.
     confidence_floor: 0.5
-    publish_scene: true
     # 0.0 => wait forever for a grade.
     wait_grade_timeout_s: 0.0
 

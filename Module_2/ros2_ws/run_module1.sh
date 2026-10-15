@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
-# Module 1 vision bringup: Orbbec camera + cucumber_perception + AgroBot arm.
+# Module 1 vision bringup: Orbbec camera + cucumber_perception + cocoabot arm.
 #
 # The Orbbec driver lives in a separate workspace. Point ORBBEC_WS at it if it
 # is not already on your environment, e.g.:
 #   ORBBEC_WS=/home/robotic/workspaces/ros2_ws ./run_module1.sh
 #
-# The AgroBot arm (MoveIt) lives in Module_2/agrobot_sim_ws. It is sourced
-# automatically (override with AGROBOT_WS=...). If it cannot be found the arm is
-# skipped and vision still runs (pass with_arm:=false to skip it explicitly).
+# The physical arm stack (MoveIt config + ros_robot_controller serial driver)
+# lives in cocoabot_ws. It is sourced automatically (override with
+# COCOABOT_WS=...). If it cannot be found the arm is skipped and vision still
+# runs (pass with_arm:=false to skip it explicitly). cocoabot_ws is read-only:
+# this script only sources it, never modifies it.
 #
-# Real hardware: pass hardware:=true. This also needs ros_robot_controller +
-# ros_robot_controller_msgs; point HARDWARE_WS at that workspace (e.g. the
-# cocoabot workspace) so it is sourced automatically:
-#   HARDWARE_WS=/home/robotic/workspaces/cocoabot_ws ./run_module1.sh hardware:=true
+#   COCOABOT_WS=/home/robotic/workspaces/cocoabot_ws ./run_module1.sh
+#
+# Real hardware: pass hardware:=true to also launch the joint_state -> bus-servo
+# bridge (ros_robot_controller's robot_arm_controller) so the commanded arm moves
+# the physical servos.
 #
 # Then verify in another terminal:
 #   ./scripts/verify_camera.sh
@@ -21,14 +24,24 @@
 set -e
 
 WS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-AGROBOT_WS="${AGROBOT_WS:-${WS_DIR}/../agrobot_sim_ws}"
+# cocoabot_ws: laptop default, then robot default (override with COCOABOT_WS=...).
+if [[ -z "${COCOABOT_WS:-}" ]]; then
+  for candidate in \
+      "${WS_DIR}/../../../CocoaBot/cocoabot_ws" \
+      "/home/robotic/workspaces/cocoabot_ws"; do
+    if [[ -f "${candidate}/install/setup.bash" ]]; then
+      COCOABOT_WS="${candidate}"
+      break
+    fi
+  done
+fi
 
 echo "[run_module1] Killing stale perception/camera processes..."
 # Every node this stack can leave behind — missing entries here leak ~1 GB per
 # rerun (torch/CUDA contexts are large), so the whole set is cleared.
 for pat in cucumber_seg_node cucumber_analysis_node cucumber_depth_node \
-           sort_controller moveit_smoke \
-           orbbec_camera_node robot_hw arm_home; do
+           sort_controller arm_home \
+           orbbec_camera_node robot_arm_controller ros_robot_controller move_group; do
   pkill -9 -f "${pat}" 2>/dev/null || true
 done
 sleep 1
@@ -42,19 +55,12 @@ if [[ -n "${ORBBEC_WS:-}" ]]; then
     source "${ORBBEC_WS}/setup.bash"
   fi
 fi
-if [[ -f "${AGROBOT_WS}/install/setup.bash" ]]; then
-  source "${AGROBOT_WS}/install/setup.bash"
+if [[ -n "${COCOABOT_WS:-}" ]] && [[ -f "${COCOABOT_WS}/install/setup.bash" ]]; then
+  source "${COCOABOT_WS}/install/setup.bash"
+elif [[ -n "${COCOABOT_WS:-}" ]] && [[ -f "${COCOABOT_WS}/setup.bash" ]]; then
+  source "${COCOABOT_WS}/setup.bash"
 else
-  echo "[run_module1] WARNING: AgroBot workspace not found at ${AGROBOT_WS}; arm will be skipped."
-fi
-if [[ -n "${HARDWARE_WS:-}" ]]; then
-  if [[ -f "${HARDWARE_WS}/install/setup.bash" ]]; then
-    source "${HARDWARE_WS}/install/setup.bash"
-  elif [[ -f "${HARDWARE_WS}/setup.bash" ]]; then
-    source "${HARDWARE_WS}/setup.bash"
-  else
-    echo "[run_module1] WARNING: HARDWARE_WS set but no setup.bash found at ${HARDWARE_WS}."
-  fi
+  echo "[run_module1] WARNING: cocoabot_ws not found (COCOABOT_WS=${COCOABOT_WS:-unset}); arm will be skipped."
 fi
 source "${WS_DIR}/install/setup.bash"
 
@@ -105,12 +111,12 @@ done
 
 ARM_HOME_PID=""
 if [[ "${WITH_ARM}" == "true" ]]; then
-  ARM_HOME_EXE="$(ros2 pkg prefix agrobot_scene 2>/dev/null || true)/lib/agrobot_scene/arm_home"
+  ARM_HOME_EXE="$(ros2 pkg prefix cucumber_control 2>/dev/null || true)/lib/cucumber_control/arm_home"
   if [[ -x "${ARM_HOME_EXE}" ]]; then
     "${ARM_HOME_EXE}" "${ARM_PARAMS[@]}" </dev/null &
     ARM_HOME_PID=$!
   else
-    echo "[run_module1] WARNING: agrobot_scene/arm_home not found; arm won't home."
+    echo "[run_module1] WARNING: cucumber_control/arm_home not found; arm won't home."
   fi
 fi
 set +m

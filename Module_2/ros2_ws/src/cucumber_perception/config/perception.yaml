@@ -80,7 +80,7 @@
     # zones, defect overlay) + summary.txt, one folder per graded cucumber.
     # Off by default (matplotlib figure + PNG writes are heavy on the Orin).
     save_output_images: false
-    # Empty => <repo>/Module_2/output/grading (falls back to ~/agrobot_grading_output).
+    # Empty => <repo>/Module_2/output/grading (falls back to ~/cucumber_grading_output).
     output_dir: ""
 
 # Week 3 — depth back-projection of the single detection to a 3D camera point.

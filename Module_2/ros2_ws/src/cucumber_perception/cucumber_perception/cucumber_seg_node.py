@@ -57,6 +57,7 @@ class CucumberSegNode(Node):
         self.declare_parameter("process_rate_hz", 10.0)
         self.declare_parameter("device", "")
         self.declare_parameter("publish_roi", True)
+        self.declare_parameter("roi_pad", 2)
         self.declare_parameter("publish_vis", False)
         # Optional GPU saving: pause inference for this long after a grade is
         # published (arm is sorting). 0.0 = never pause (default, no timing change).
@@ -75,6 +76,7 @@ class CucumberSegNode(Node):
         self._rate_hz = float(self.get_parameter("process_rate_hz").value)
         self._device = self.get_parameter("device").value
         self._publish_roi = bool(self.get_parameter("publish_roi").value)
+        self._roi_pad = int(self.get_parameter("roi_pad").value)
         self._publish_vis = bool(self.get_parameter("publish_vis").value)
         self._pause_after_grade_s = float(
             self.get_parameter("pause_after_grade_s").value
@@ -82,6 +84,19 @@ class CucumberSegNode(Node):
         self._paused_until = 0.0
         self._scan_enable_topic = self.get_parameter("scan_enable_topic").value
         self._scan_enabled = bool(self.get_parameter("scan_enabled").value)
+
+        # Module 1 mask cleaning (largest connected component + hole fill),
+        # reused not copied. Falls back to the raw mask if unavailable.
+        self._clean_mask = None
+        try:
+            ensure_module1_on_path()
+            from mask_utils import clean_mask
+
+            self._clean_mask = clean_mask
+        except Exception as exc:  # noqa: BLE001
+            self.get_logger().warn(
+                f"mask_utils.clean_mask unavailable ({exc}); ROI alpha uses raw mask."
+            )
 
         # Empty weights (e.g. the YAML default) => resolve from Module_1/config.yaml.
         if not self._weights:
@@ -177,11 +192,11 @@ class CucumberSegNode(Node):
             return
 
         best_idx = int(np.argmax(detections["conf"]))
-        self._det_pub.publish(
-            self._build_detection(
-                detections, best_idx, frame, result, msg.header
-            )
+        detection = self._build_detection(
+            detections, best_idx, frame, result, msg.header
         )
+        if detection is not None:
+            self._det_pub.publish(detection)
 
     def _extract_detections(self, result, frame: np.ndarray, header) -> dict | None:
         masks = getattr(result, "masks", None)
@@ -190,9 +205,8 @@ class CucumberSegNode(Node):
             return None
 
         conf = boxes.conf.detach().cpu().numpy().astype(np.float32)
-        xyxy = boxes.xyxy.detach().cpu().numpy().astype(np.float32)
         mask_data = masks.data.detach().cpu().numpy()  # [n, hm, wm]
-        return {"conf": conf, "xyxy": xyxy, "masks": mask_data}
+        return {"conf": conf, "masks": mask_data}
 
     def _build_detection(self, detections, idx, frame, result, header):
         h, w = frame.shape[:2]
@@ -203,16 +217,28 @@ class CucumberSegNode(Node):
             mask_small = cv2.resize(
                 mask_small, (w, h), interpolation=cv2.INTER_NEAREST
             )
-        mask = (mask_small > 0.5).astype(np.uint8) * 255
+        mask_bool = mask_small > 0.5
 
-        # Tight bbox in pixels (clamped).
-        x1, y1, x2, y2 = detections["xyxy"][idx]
-        bx1 = int(max(0, min(w - 1, np.floor(x1))))
-        by1 = int(max(0, min(h - 1, np.floor(y1))))
-        bx2 = int(max(0, min(w, np.ceil(x2))))
-        by2 = int(max(0, min(h, np.ceil(y2))))
-        bw = max(0, bx2 - bx1)
-        bh = max(0, by2 - by1)
+        # Clean the mask (Module 1 mask_utils.clean_mask): keep only the largest
+        # connected component and fill holes, so spurs/fragments do not distort
+        # downstream curvature/colour/defect analysis.
+        if self._clean_mask is not None:
+            mask_bool = self._clean_mask(mask_bool)
+
+        # ROI = the cucumber mask itself, not the detection box: crop to the
+        # tight extent of the cleaned mask (plus a small margin).
+        ys, xs = np.nonzero(mask_bool)
+        if xs.size == 0:
+            self.get_logger().warn("Mask empty after cleaning; no detection published.")
+            return None
+
+        pad = int(self._roi_pad)
+        bx1 = max(0, int(xs.min()) - pad)
+        bx2 = min(w, int(xs.max()) + 1 + pad)
+        by1 = max(0, int(ys.min()) - pad)
+        by2 = min(h, int(ys.max()) + 1 + pad)
+        bw = bx2 - bx1
+        bh = by2 - by1
 
         stamp = header.stamp
         instance_id = (
@@ -234,13 +260,12 @@ class CucumberSegNode(Node):
 
         # Centroid + area computed once here (float64 => lossless mean) so the
         # full-resolution mask is never transported; ROI alpha carries the mask.
-        ys, xs = np.nonzero(mask)
-        if xs.size:
-            out.centroid_x = float(xs.mean())
-            out.centroid_y = float(ys.mean())
-            out.mask_area = int(xs.size)
+        out.centroid_x = float(xs.mean())
+        out.centroid_y = float(ys.mean())
+        out.mask_area = int(xs.size)
 
         if self._publish_roi and bw > 0 and bh > 0:
+            mask = mask_bool.astype(np.uint8) * 255
             crop_bgr = frame[by1:by2, bx1:bx2]
             crop_mask = mask[by1:by2, bx1:bx2]
             roi_bgra = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2BGRA)

@@ -46,7 +46,9 @@ from moveit_msgs.msg import (
 ARM_JOINTS = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "tcp_joint"]
 ARM_CONTROLLER_ACTION = "/arm_group_controller/follow_joint_trajectory"
 
-GRIPPER_JOINTS = ["right_gripper_joint", "left_gripper_joint"]
+# left_gripper_joint is a <mimic> of right_gripper_joint (single servo 8), so
+# only the right joint is commanded.
+GRIPPER_JOINTS = ["right_gripper_joint"]
 GRIPPER_CONTROLLER_ACTION = "/gripper_group_controller/follow_joint_trajectory"
 
 
@@ -59,12 +61,12 @@ POSES = {
     "scanning": _d2r(0.0, 62.0, -69.0, -65.0, 0.0, 0.0),
 }
 
-# Gripper travel is 0..0.7 rad (see agrobot_full.urdf.xacro). Mirrors
-# pick_place.GRIPPER_POSES / the SRDF gripper_group states.
+# Gripper travel is 0..0.7 rad (see final_arm.urdf). Mirrors the SRDF
+# gripper_group states.
 GRIPPER_POSES = {
-    "close":        [0.0, 0.0],
-    "partial_open": [0.35, 0.35],
-    "open":         [0.7, 0.7],
+    "close":        [0.0],
+    "partial_open": [0.35],
+    "open":         [0.7],
 }
 
 

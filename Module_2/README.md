@@ -1,11 +1,10 @@
-# AgroBot — How to Run
+# Cucumber Grading & Sorting — How to Run
 
-End-to-end AgroBot grading/sorting stack: Orbbec camera + YOLOv11 perception
-(`ros2_ws`) and the MoveIt/ros2_control arm (`agrobot_sim_ws`).
+End-to-end cucumber grading/sorting stack: Orbbec camera + YOLOv11 perception
+(`ros2_ws`) and the physical arm (`cocoabot_ws`, read-only dependency).
 Tested on **ROS 2 Humble**.
 
-> Detailed guides: `ros2_ws/README.md` (camera + perception) ·
-> `agrobot_sim_ws/RUN_GUIDE.md` (arm: RViz / Gazebo / named poses).
+> Detailed guides: `ros2_ws/README.md` (camera + perception).
 
 ---
 
@@ -14,15 +13,21 @@ Tested on **ROS 2 Humble**.
 - ROS 2 Humble: `source /opt/ros/humble/setup.bash`
 - Orbbec driver workspace built (provides `orbbec_camera`), e.g.
   `/home/robotic/workspaces/ros2_ws/install`
+- `cocoabot_ws` built and sourced (provides `cocoabot_moveit_config`,
+  `ros_robot_controller`, `ros_robot_controller_msgs`). It is **read-only** —
+  this project only sources it, never modifies it.
+  - laptop: `/home/hafizadha/FYP/CocoaBot/cocoabot_ws`
+  - robot: `/home/robotic/workspaces/cocoabot_ws`
 - System Python deps: `rclpy`, `cv_bridge`, `opencv-python`, `numpy`, `torch`,
   `ultralytics`
 - Module 1 weights: `models/cuke_seg.pt`
 
 ## 2. Build
 
+Only `ros2_ws` is built here (`cocoabot_ws` is prebuilt and read-only):
+
 ```bash
-cd Module_2/agrobot_sim_ws && source /opt/ros/humble/setup.bash && colcon build --symlink-install
-cd ../ros2_ws          && source /opt/ros/humble/setup.bash && colcon build --symlink-install
+cd Module_2/ros2_ws && source /opt/ros/humble/setup.bash && colcon build --symlink-install
 ```
 
 ## 3. Run the full robot (camera + perception + arm)
@@ -32,10 +37,11 @@ cd Module_2/ros2_ws
 ORBBEC_WS=/home/robotic/workspaces/ros2_ws ./run_module1.sh
 ```
 
-`run_module1.sh` sources ROS + the Orbbec and AgroBot workspaces and launches
+`run_module1.sh` sources ROS + the Orbbec workspace + `cocoabot_ws` and launches
 `module1_only.launch.py`, which:
 
-- starts the camera + `cucumber_perception`, and the arm MoveIt stack;
+- starts the camera + `cucumber_perception`, and the arm MoveIt stack
+  (`cocoabot_moveit_config`);
 - moves the arm to the **`scanning`** pose (`joint_1..5 = 0, 62, -69, -65, 0`°)
   and sets the gripper to **`partial_open`**;
 - on **Ctrl-C / shutdown**, closes the gripper and returns the arm to **`rest`**.
@@ -46,37 +52,38 @@ Common overrides:
 ./run_module1.sh with_arm:=false                 # vision only
 ./run_module1.sh arm_rviz:=false                 # skip RViz
 ./run_module1.sh camera_name:=camera conf:=0.6   # tune perception
-./run_module1.sh arm_start_pose:=grading arm_start_gripper:=open
+./run_module1.sh arm_start_pose:=scanning arm_start_gripper:=open
 ```
 
 ## 3b. Run on the real robot (real joints)
 
 Same stack, but `hardware:=true` also drives the physical bus servos. The
 MoveIt stack stays on mock hardware; its commanded `joint_states` are mirrored
-onto the arm by `agrobot_scene robot_hw` → `ros_robot_controller`.
+onto the arm by cocoabot's `robot_arm_controller` → `ros_robot_controller`.
 
 ```bash
 cd Module_2/ros2_ws
-HARDWARE_WS=/home/robotic/workspaces/cocoabot_ws \
+COCOABOT_WS=/home/robotic/workspaces/cocoabot_ws \
   ./run_module1.sh hardware:=true
 ```
 
-- `HARDWARE_WS` must contain `ros_robot_controller` + `ros_robot_controller_msgs`
-  (the cocoabot / arduino workspace) and `agrobot_scene` must be built.
+- `COCOABOT_WS` must contain `cocoabot_moveit_config`, `ros_robot_controller` +
+  `ros_robot_controller_msgs`; `run_module1.sh` auto-detects it on laptop/robot.
 - On start the arm moves to `scanning` with the gripper `partial_open`; on
   Ctrl-C it closes the gripper and returns to `rest`.
 - The servo board is on `/dev/stm32` (baud 1 000 000); the udev rule
   `99-ttyACM0.rules` handles the STM32 link.
 
-## 3c. Run the sort loop (Week 3, grade → IK sort)
+## 3c. Run the sort loop (Week 3, grade → sort)
 
 > **A grade alone does not move the arm.** The arm moves only when
 > `sort_controller` is running — i.e. launch with **`with_sort:=true`** (default
 > is `false`). Without it, `/cucumber/grade_result` is published but nothing
 > consumes it, so the robot just sits at the **`scanning`** pose.
 
-Adds `sort_controller` (computes nothing itself — it consumes
-`/cucumber/grade_result.pick_xyz` and drives MoveIt IK to the correct bin):
+Adds `sort_controller` (consumes `/cucumber/grade_result.pick_xyz`, uses MoveIt
+IK only to grasp the cucumber, then moves to the hardcoded
+`sort_to_bin_<grade>` joint pose to drop it):
 
 ```bash
 cd Module_2/ros2_ws
@@ -92,20 +99,17 @@ waits for a cucumber. If a grade is ignored, `sort_controller` logs the reason
 - `with_sort:=true` launches `cucumber_control/sort_controller` after move_group.
 - Standalone alternative (MoveIt + perception already up):
   `ros2 launch cucumber_control sort_demo.launch.py`.
-- Verify IK to an arbitrary point: `ros2 run cucumber_control moveit_smoke --xyz 0.5 0 0.25`.
 
-Details: `WEEK_3_LOG.md`; plan: `WEEK_3_PLAN.md`.
+Details: `WEEK_3_LOG.md`.
 
 ## 4. Run the arm alone (no camera)
 
 ```bash
-cd Module_2/agrobot_sim_ws && source install/setup.bash
-ros2 launch agrobot_moveit_config demo.launch.py     # RViz + MoveIt (fast)
-# or: ros2 launch agrobot_moveit_config gazebo.launch.py   # + physics
+source /home/robotic/workspaces/cocoabot_ws/install/setup.bash
+ros2 launch cocoabot_moveit_config demo.launch.py    # RViz + MoveIt (mock hardware)
 
-# Terminal 2
-ros2 run agrobot_scene scene_setup
-ros2 run agrobot_scene pick_place --bin a            # a / b / c
+# Terminal 2 — home the arm (build/source ros2_ws first)
+ros2 run cucumber_control arm_home --ros-args -p start_pose:=scanning
 ```
 
 ## 5. Verify
@@ -134,5 +138,5 @@ annotated frame on `/cucumber/vis_frame`, with the arm at the scanning pose.
   found` → `startDevice failed`). Keep the default 30, or pass
   `color_fps:=30 depth_fps:=30`. Also check the USB link (a bad cable / USB-2 hub
   shows `Cannot enable. Maybe the USB cable is bad?` in `dmesg`).
-- **Arm skipped** — build/source `agrobot_sim_ws`, or use `with_arm:=false` for vision only.
-- **Gazebo/MoveIt stuck between runs** — `pkill -9 -f "gzserver|gzclient|move_group|rviz2"` and relaunch.
+- **Arm skipped** — source `cocoabot_ws`, or use `with_arm:=false` for vision only.
+- **MoveIt/RViz stuck between runs** — `pkill -9 -f "move_group|rviz2|robot_arm_controller|arm_home"` and relaunch.

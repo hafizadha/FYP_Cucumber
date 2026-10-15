@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
 """moveit_interface — plan/execute to Cartesian poses and named joint poses.
 
-Generalises ``agrobot_scene/pick_place.py`` so the sort controller can plan to a
-**pose** (``PositionConstraint`` + ``OrientationConstraint``) instead of replaying
-hardcoded joint configurations (PLAN.md: "no hardcoded joints for pick/grasp").
+Two motion styles:
+
+* ``plan_to_pose`` — IK to a Cartesian pose (``PositionConstraint`` +
+  ``OrientationConstraint``). Used only to reach/grasp the cucumber.
+* ``arm_to`` / ``plan_to_joints`` — plan to a hardcoded named joint pose
+  (``scanning``, ``rest``, ``sort_to_bin_<grade>``).
+
+No planning scene is published: the arm only plans to a pose or a joint pose,
+and the drop positions are hardcoded joint poses rather than Cartesian bins.
 
 The interface wraps a caller-owned :class:`rclpy.node.Node`; it creates its action
-clients and planning-scene publisher on that node. All calls block until the
-MoveIt/JTC action completes (the node is spun internally), so callers must **not**
-already be spinning the node in another executor.
-
-Scene geometry mirrors ``agrobot_scene/scene_setup.py`` (table + 3 bins).
+clients on that node. All calls block until the MoveIt/JTC action completes (the
+node is spun internally), so callers must **not** already be spinning the node in
+another executor.
 """
 from __future__ import annotations
-
-import time
 
 import builtin_interfaces.msg
 import rclpy
@@ -22,49 +24,30 @@ from geometry_msgs.msg import PoseStamped
 from rclpy.action import ActionClient
 from moveit_msgs.action import MoveGroup
 from moveit_msgs.msg import (
-    AllowedCollisionMatrix,
     BoundingVolume,
-    CollisionObject,
     Constraints,
     MotionPlanRequest,
-    ObjectColor,
     OrientationConstraint,
     PlanningOptions,
-    PlanningScene,
     PositionConstraint,
 )
 from shape_msgs.msg import SolidPrimitive
-from std_msgs.msg import ColorRGBA
 
 from control_msgs.action import FollowJointTrajectory
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 
-# ── Scene geometry (kept in sync with agrobot_scene/scene_setup.py) ───────────
 FRAME_ID = "base_link"
-TABLE_X = 0.53
-TABLE_Y = 0.01
-TABLE_Z = 0.00
-TABLE_LENGTH = 0.6
-TABLE_WIDTH = 1.0
-TABLE_THICK = 0.01
-BIN_L, BIN_W, BIN_H = 0.23, 0.15, 0.1
-BINS = [
-    {"name": "grade_a", "color": (0.20, 0.65, 0.20, 1.0), "x_offset": -0.10, "y_offset": 0.30},
-    {"name": "grade_b", "color": (0.95, 0.85, 0.10, 1.0), "x_offset": 0.15, "y_offset": 0.30},
-    {"name": "grade_c", "color": (0.85, 0.10, 0.10, 1.0), "x_offset": -0.10, "y_offset": -0.30},
-]
-# Bin opening centre (x, y) and the top-surface height in base_link.
-BIN_CENTRES = {
-    b["name"]: (TABLE_X + b["x_offset"], TABLE_Y + b["y_offset"]) for b in BINS
-}
-BIN_TOP_Z = TABLE_Z + BIN_H
 
 ARM_JOINTS = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "tcp_joint"]
-GRIPPER_JOINTS = ["right_gripper_joint", "left_gripper_joint"]
+# left_gripper_joint is a <mimic> of right_gripper_joint (single servo 8), so
+# only the right joint is commanded.
+GRIPPER_JOINTS = ["right_gripper_joint"]
 
-# Named joint poses (mirror agrobot.srdf). The flow uses only "scanning" (the
-# arm_home startup pose) and "rest"; there is no "grading" pose anymore.
+# Hardcoded joint poses. "scanning" is the arm_home/sort_controller startup
+# pose; "rest" is the shutdown pose; "sort_to_bin_*" are the physical drop
+# positions over each grade bin. Only the cucumber grasp uses IK (computed from
+# perception); everything else is one of these named joint poses.
 ARM_POSES = {
     "rest": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
     "scanning": [0.0, 1.0821, -1.2043, -1.1345, 0.0, 0.0],
@@ -74,9 +57,9 @@ ARM_POSES = {
 }
 
 GRIPPER_POSES = {
-    "open": [0.7, 0.7],
-    "partial_open": [0.35, 0.35],
-    "close": [0.0, 0.0],
+    "open": [0.7],
+    "partial_open": [0.35],
+    "close": [0.0],
 }
 
 _MOVEIT_SUCCESS = 1  # moveit_msgs/MoveItErrorCodes.SUCCESS
@@ -101,7 +84,6 @@ class MoveItInterface:
 
         self._move = ActionClient(node, MoveGroup, move_action)
         self._gripper = ActionClient(node, FollowJointTrajectory, gripper_action)
-        self._scene_pub = node.create_publisher(PlanningScene, "/planning_scene", 10)
 
     # ── lifecycle ─────────────────────────────────────────────────────────────
 
@@ -264,43 +246,6 @@ class MoveItInterface:
         )
         return ok
 
-    # ── planning scene ────────────────────────────────────────────────────────
-
-    def publish_scene(self, settle: float = 0.5) -> None:
-        objects, colors = [], []
-        objects.append(self._box(
-            "table", TABLE_X, TABLE_Y, TABLE_Z - TABLE_THICK / 2.0,
-            TABLE_LENGTH, TABLE_WIDTH, TABLE_THICK,
-        ))
-        colors.append(self._color("table", 0.60, 0.40, 0.20))
-        bin_z = TABLE_Z + BIN_H / 2.0
-        for b in BINS:
-            objects.append(self._box(
-                b["name"], TABLE_X + b["x_offset"], TABLE_Y + b["y_offset"],
-                bin_z, BIN_L, BIN_W, BIN_H,
-            ))
-            colors.append(self._color(b["name"], *b["color"]))
-        scene = PlanningScene()
-        scene.is_diff = True
-        scene.world.collision_objects = objects
-        scene.object_colors = colors
-        self._scene_pub.publish(scene)
-        self._node.get_logger().info("Scene published: table + bins")
-        time.sleep(settle)
-        self.allow_table_collisions()
-
-    def allow_table_collisions(self, settle: float = 0.3) -> None:
-        """Let arm/gripper links enter the table volume (otherwise pick is rejected)."""
-        scene = PlanningScene()
-        scene.is_diff = True
-        acm = AllowedCollisionMatrix()
-        acm.default_entry_names = ["table"]
-        acm.default_entry_values = [True]
-        scene.allowed_collision_matrix = acm
-        self._scene_pub.publish(scene)
-        self._node.get_logger().info("ACM: table marked as always-allowed.")
-        time.sleep(settle)
-
     # ── internals ─────────────────────────────────────────────────────────────
 
     def _send(self, req: MotionPlanRequest, plan_only: bool) -> bool:
@@ -330,29 +275,3 @@ class MoveItInterface:
             "  -> done" if ok else f"  -> MoveIt failed ({code})"
         )
         return ok
-
-    @staticmethod
-    def _box(name, x, y, z, lx, ly, lz) -> CollisionObject:
-        obj = CollisionObject()
-        obj.id = name
-        obj.header.frame_id = FRAME_ID
-        prim = SolidPrimitive()
-        prim.type = SolidPrimitive.BOX
-        prim.dimensions = [lx, ly, lz]
-        pose = PoseStamped()
-        pose.header.frame_id = FRAME_ID
-        pose.pose.position.x = x
-        pose.pose.position.y = y
-        pose.pose.position.z = z
-        pose.pose.orientation.w = 1.0
-        obj.primitives = [prim]
-        obj.primitive_poses = [pose.pose]
-        obj.operation = CollisionObject.ADD
-        return obj
-
-    @staticmethod
-    def _color(name, r, g, b, a=1.0) -> ObjectColor:
-        c = ObjectColor()
-        c.id = name
-        c.color = ColorRGBA(r=float(r), g=float(g), b=float(b), a=float(a))
-        return c

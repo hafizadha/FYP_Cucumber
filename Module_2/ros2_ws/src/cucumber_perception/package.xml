@@ -20,6 +20,8 @@
   <!-- Module 1 analysis reuse (curvature) needs scikit-image + matplotlib -->
   <exec_depend>python3-matplotlib</exec_depend>
   <exec_depend>python3-skimage</exec_depend>
+  <!-- Module 1 mask cleaning (mask_utils.clean_mask) needs scipy -->
+  <exec_depend>python3-scipy</exec_depend>
   <!-- Runtime-only pip dependencies (not rosdep keys):
        python3 -m pip install ultralytics supervision -->
 

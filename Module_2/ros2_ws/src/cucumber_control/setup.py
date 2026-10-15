@@ -25,7 +25,7 @@ setup(
     entry_points={
         "console_scripts": [
             "sort_controller = cucumber_control.sort_controller:main",
-            "moveit_smoke = cucumber_control.moveit_smoke:main",
+            "arm_home = cucumber_control.arm_home:main",
         ],
     },
 )

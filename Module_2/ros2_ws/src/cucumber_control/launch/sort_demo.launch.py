@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Launch the sort_controller alone (MoveIt must already be running).
 
-Standalone Week 3 driver — expects ``agrobot_moveit_config demo.launch.py`` and
+Standalone Week 3 driver — expects ``cocoabot_moveit_config demo.launch.py`` and
 the perception stack to be up. ``module1_only.launch.py`` wires this together
 with the camera + perception when ``with_sort:=true``.
 """
@@ -25,9 +25,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("scan_pose", default_value="scanning"),
         DeclareLaunchArgument("approach_height_m", default_value="0.08"),
         DeclareLaunchArgument("lift_height_m", default_value="0.10"),
-        DeclareLaunchArgument("drop_clearance_m", default_value="0.08"),
         DeclareLaunchArgument("confidence_floor", default_value="0.5"),
-        DeclareLaunchArgument("publish_scene", default_value="true"),
         DeclareLaunchArgument("constrain_orientation", default_value="true"),
         DeclareLaunchArgument("grasp_roll", default_value="3.14159"),
     ]
@@ -49,14 +47,8 @@ def generate_launch_description() -> LaunchDescription:
                 "lift_height_m": ParameterValue(
                     LaunchConfiguration("lift_height_m"), value_type=float
                 ),
-                "drop_clearance_m": ParameterValue(
-                    LaunchConfiguration("drop_clearance_m"), value_type=float
-                ),
                 "confidence_floor": ParameterValue(
                     LaunchConfiguration("confidence_floor"), value_type=float
-                ),
-                "publish_scene": ParameterValue(
-                    LaunchConfiguration("publish_scene"), value_type=bool
                 ),
                 "constrain_orientation": ParameterValue(
                     LaunchConfiguration("constrain_orientation"), value_type=bool

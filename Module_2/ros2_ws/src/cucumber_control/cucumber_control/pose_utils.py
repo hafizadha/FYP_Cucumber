@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 
-# Grade string -> planning-scene bin object id (see moveit_interface / scene_setup).
+# Grade string -> planning-scene bin object id (see moveit_interface).
 GRADE_TO_BIN = {"A": "grade_a", "B": "grade_b", "C": "grade_c"}
 
 # End-effector pointing straight down (roll = pi) with identity yaw. Adjust the

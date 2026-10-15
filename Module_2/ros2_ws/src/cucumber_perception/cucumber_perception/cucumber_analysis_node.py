@@ -114,7 +114,7 @@ class CucumberAnalysisNode(Node):
             self._output_dir = (
                 root / "Module_2" / "output" / "grading"
                 if root is not None
-                else Path.home() / "agrobot_grading_output"
+                else Path.home() / "cucumber_grading_output"
             )
         if self._save_images:
             self._output_dir.mkdir(parents=True, exist_ok=True)

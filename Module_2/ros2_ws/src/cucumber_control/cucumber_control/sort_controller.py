@@ -3,11 +3,10 @@
 
 State machine::
 
-    INIT     -> wait MoveIt/JTC, move to the scan pose (arm_home's "scanning"),
-                publish scene
+    INIT     -> wait MoveIt/JTC, move to the scan pose (arm_home's "scanning")
     SCANNING -> scan_enable=true; wait for a fresh, valid GradeResult
     SORTING  -> scan_enable=false (latch); pre_grasp -> grasp -> close ->
-                lift -> above_bin(grade) -> open -> return scan pose
+                lift -> sort_to_bin(grade) -> open -> return scan pose
              -> SCANNING (next cucumber)
 
 Safety: no (valid) ``GradeResult`` => no motion. A grade is only acted on when
@@ -15,8 +14,8 @@ its ``pick_xyz`` is non-zero/finite, it carries no ``no_grasp`` flag, and its
 confidence is >= ``confidence_floor``. Perception is latched off during SORTING
 so the arm's own motion and the same cucumber are not re-detected.
 
-The node runs the FSM in a blocking ``run()`` loop (like ``agrobot_scene``'s
-``pick_place``): it must not be added to an external executor.
+The node runs the FSM in a blocking ``run()`` loop: it must not be added to an
+external executor.
 """
 from __future__ import annotations
 
@@ -33,8 +32,6 @@ from std_msgs.msg import Bool
 from cucumber_msgs.msg import GradeResult
 
 from cucumber_control.moveit_interface import (
-    BIN_CENTRES,
-    BIN_TOP_Z,
     FRAME_ID,
     MoveItInterface,
 )
@@ -42,7 +39,6 @@ from cucumber_control.pose_utils import (
     actionable_grade,
     clamp_z,
     down_yaw_quaternion,
-    grade_to_bin,
 )
 
 # FSM states.
@@ -73,14 +69,12 @@ class SortController(Node):
         self.declare_parameter("approach_height_m", 0.08)
         self.declare_parameter("lift_height_m", 0.10)
         self.declare_parameter("grasp_depth_offset_m", 0.0)
-        self.declare_parameter("drop_clearance_m", 0.08)
         # Clamp a noisy pick height to the tray plane.
         self.declare_parameter("tray_z", 0.0)
         self.declare_parameter("tray_z_tol_m", 0.03)
 
         # Safety / sequence.
         self.declare_parameter("confidence_floor", 0.5)
-        self.declare_parameter("publish_scene", True)
         self.declare_parameter("wait_grade_timeout_s", 0.0)  # 0 => forever
 
         # Topics.
@@ -105,11 +99,9 @@ class SortController(Node):
         self._approach = float(self.get_parameter("approach_height_m").value)
         self._lift = float(self.get_parameter("lift_height_m").value)
         self._grasp_offset = float(self.get_parameter("grasp_depth_offset_m").value)
-        self._drop_clearance = float(self.get_parameter("drop_clearance_m").value)
         self._tray_z = float(self.get_parameter("tray_z").value)
         self._tray_z_tol = float(self.get_parameter("tray_z_tol_m").value)
         self._conf_floor = float(self.get_parameter("confidence_floor").value)
-        self._publish_scene = bool(self.get_parameter("publish_scene").value)
         self._wait_timeout = float(self.get_parameter("wait_grade_timeout_s").value)
         self._grade_topic = str(self.get_parameter("grade_topic").value)
         self._scan_enable_topic = str(self.get_parameter("scan_enable_topic").value)
@@ -199,8 +191,6 @@ class SortController(Node):
             self.get_logger().warn(
                 f"Could not reach '{self._scan_pose}'; continuing anyway."
             )
-        if self._publish_scene:
-            self._iface.publish_scene()
 
         while rclpy.ok() and not self._stop.is_set():
             self._state = SCANNING
@@ -234,16 +224,14 @@ class SortController(Node):
         return None
 
     def _sort(self, grade: GradeResult) -> bool:
-        bin_id = grade_to_bin(grade.grade)
         p = grade.pick_xyz
         x, y = float(p.x), float(p.y)
         z = clamp_z(float(p.z), self._tray_z, self._tray_z_tol)
         yaw = float(grade.pick_angle_rad)
-        bx, by = BIN_CENTRES[bin_id]
-        drop_z = BIN_TOP_Z + self._drop_clearance
+        sort_pose = f"sort_to_bin_{grade.grade.strip().lower()}"
 
         self.get_logger().info(
-            f"SORTING grade {grade.grade} -> {bin_id}: pick=({x:.3f},{y:.3f},{z:.3f})"
+            f"SORTING grade {grade.grade} -> {sort_pose}: pick=({x:.3f},{y:.3f},{z:.3f})"
             f" yaw={yaw:.2f} rad"
         )
 
@@ -253,14 +241,12 @@ class SortController(Node):
             ("grasp", lambda: self._go(x, y, z + self._grasp_offset, yaw, "grasp")),
             (
                 "close gripper",
-                lambda: self._iface.gripper_to(
-                    [self._gripper_close_rad, self._gripper_close_rad]
-                ),
+                lambda: self._iface.gripper_to([self._gripper_close_rad]),
             ),
             ("lift", lambda: self._go(x, y, z + self._lift, yaw, "lift")),
             (
-                f"above bin {bin_id}",
-                lambda: self._go(bx, by, drop_z, yaw, f"above {bin_id}"),
+                f"sort to {sort_pose}",
+                lambda: self._iface.arm_to(sort_pose),
             ),
             ("open gripper", lambda: self._iface.gripper(self._gripper_open)),
         ]
@@ -273,7 +259,7 @@ class SortController(Node):
                 self.get_logger().error(f"Sort aborted at: {label}")
                 return False
 
-        self.get_logger().info(f"✓ Sorted grade {grade.grade} into {bin_id}.")
+        self.get_logger().info(f"✓ Sorted grade {grade.grade} into {sort_pose}.")
         return True
 
 

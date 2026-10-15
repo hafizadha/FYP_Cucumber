@@ -107,22 +107,17 @@ resets the counter. This prevents bad masks from partial / entering cucumbers.
 
 ## Key facts & teaching references
 
-- Arm simulation lives in `Module_2/agrobot_sim_ws/`.
-- How joints are currently moved (hardcoded — to be replaced by IK):
-  - `src/agrobot_scene/agrobot_scene/pick_place.py` — `move_to()` uses `JointConstraint`
-    against `ARM_POSES`; `gripper()` drives the 2-joint gripper via JTC.
-  - `src/agrobot_moveit_config/config/agrobot.srdf` — named `<group_state>` poses.
-  - `src/agrobot_scene/agrobot_scene/scene_setup.py` — table + 3 bins, **known Cartesian positions**.
-  - `src/agrobot_moveit_config/config/kinematics.yaml` — KDL IK solver.
-- There is **no camera driver** in the repo yet — `camera_link` is only a visual mesh
-  (`camera_joint` fixed at `xyz=(0.02, 0, 0.10926)` on `link_5`).
-- Target architecture spec: `docs/Viva_Defense/ROS2_Node_Architecture.md`.
-- Grade fusion rules: `Module_1/scripts/grading.py` (`assign_grade()`).
-- Thresholds: `Module_1/config.yaml`.
-- **How to run:** `Module_2/README.md` (real joints in §3b) · arm-only
-  `agrobot_sim_ws/RUN_GUIDE.md` (§4) · weekly logs `WEEK_1_LOG.md`, `WEEK_2_LOG.md`.
-- **Real joints:** `agrobot_scene robot_hw` mirrors `/joint_states` onto the bus
-  servos via `ros_robot_controller`; enable with `run_module1.sh hardware:=true`.
+- The physical arm stack lives in `cocoabot_ws` (read-only); the arm model is
+  `cocoabot_description` and its MoveIt config is `cocoabot_moveit_config`.
+- How joints are moved:
+  - `cucumber_control/moveit_interface.py` — `plan_to_pose()` uses a
+    `PositionConstraint` + `OrientationConstraint` for IK (cucumber grasp only);
+    `arm_to()` uses hardcoded `ARM_POSES` (`scanning`, `rest`, `sort_to_bin_<grade>`).
+  - `cocoabot_moveit_config/config/kinematics.yaml` — KDL IK solver.
+- **How to run:** `Module_2/README.md` (real joints in §3b) · weekly logs
+  `WEEK_1_LOG.md`, `WEEK_2_LOG.md`.
+- **Real joints:** cocoabot's `robot_arm_controller` mirrors `/joint_states` onto
+  the bus servos via `ros_robot_controller`; enable with `run_module1.sh hardware:=true`.
 - **Depth node:** `cucumber_depth_node` publishes camera-frame `Depth3DResult` on
   `/cucumber/depth_result`; needs `depth_registration:=true` (camera default).
 - **No accuracy drift on the Orin:** `analyze_mask()` / `grade_cucumber()` /
@@ -181,7 +176,7 @@ documented in `Module_2/ros2_ws/README.md` §6.
 
 **Also delivered (arm, Week 2):** launch homes the arm to `scanning`
 (`0, 62, -69, -65, 0`°) with the gripper at `partial_open`, and returns to `rest`
-on shutdown; real-joint bringup added (`agrobot_scene robot_hw` +
+on shutdown; real-joint bringup added (cocoabot `robot_arm_controller` +
 `cucumber_bringup hardware.launch.py`, `hardware:=true`). Details: `WEEK_2_LOG.md`.
 
 **Done:** stable ROI → correct grade published (`ros2 topic echo`); no crop on first detection.
@@ -246,8 +241,8 @@ lazy defect model, lean defaults, and a corrected stale-process kill list
       (`easy_handeye2`), or point-pair registration using depth-derived 3D
       points vs robot base points (RGB-D shortcut).
 - [ ] Refine `camera_link → optical` / `base → camera` transform; publish as static TF.
-- [x] Bridge to physical robot driver — `agrobot_scene robot_hw` (serial via
-      `ros_robot_controller`); delivered early in Week 2 (`WEEK_2_LOG.md`).
+- [x] Bridge to physical robot driver — cocoabot `robot_arm_controller` (serial
+      via `ros_robot_controller`); delivered early in Week 2 (`WEEK_2_LOG.md`).
 - [ ] Set grading-pose joints (user-provided) in `sort_controller` config.
 - [ ] First physical pick/place on real servos (start from RViz-verified poses).
 - [ ] Validate: detected pixel → real end-effector position; pick error < 5 mm.

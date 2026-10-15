@@ -1,8 +1,8 @@
 # Module 2 — How to Run (Week 1–2: camera, perception, analysis/grade)
 
 Everything here lives in `Module_2/ros2_ws`. This workspace only *consumes* the
-Orbbec camera driver; it does not contain it. The arm simulation in
-`Module_2/agrobot_sim_ws` is not needed for Week 1.
+Orbbec camera driver; it does not contain it. The physical arm stack lives in
+`cocoabot_ws` (read-only) and is not needed for Week 1 (vision only).
 
 Tested on ROS 2 Humble.
 

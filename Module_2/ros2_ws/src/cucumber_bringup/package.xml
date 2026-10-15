@@ -10,6 +10,7 @@
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>cucumber_perception</exec_depend>
+  <exec_depend>cucumber_control</exec_depend>
   <exec_depend>orbbec_camera</exec_depend>
 
   <test_depend>ament_copyright</test_depend>
