@@ -117,12 +117,7 @@ ros2 run cucumber_control arm_home --ros-args -p start_pose:=scanning
 ```bash
 cd Module_2/ros2_ws && ./scripts/verify_camera.sh    # topics, rates, TF
 ros2 topic echo /cucumber/detections --once           # one detection
-ros2 run tf2_ros tf2_echo base_link camera_color_optical_frame   # Week 3 TF
-ros2 topic echo /cucumber/depth_result                # base_link XYZ (pick point)
-ros2 topic echo /cucumber/grade_result                # grade + pick_xyz + pick_angle_rad
-ros2 topic echo /cucumber/scan_enable                 # false during SORTING
-ros2 run rqt_image_view rqt_image_view                # pick /cucumber/vis_frame
-```
+ro ,l
 
 Success = a live single-instance detection on `/cucumber/detections`, a grade on
 `/cucumber/grade_result` once the cucumber has been still for ~5 frames, and the

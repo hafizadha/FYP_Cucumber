@@ -51,7 +51,7 @@ def _classify(
         & (s >= c.yellow_border_s_min)
         & (b > c.yellow_b_min)
     )
-    yellow = core_yellow | border_yellow
+    yellow = core_yellow 
 
     return glare, yellow
 

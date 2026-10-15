@@ -1,21 +1,3 @@
-"""
-Rule-based grade fusion (veto logic).
-
-     1. If any criterion is at its WORST level (CROOKED, colour grade C, or
-        SEVERE defects), the cucumber is automatically downgraded to C.
-     2. If all three criteria are at their BEST levels simultaneously
-        (STRAIGHT, colour grade A, NONE defects), the grade is A.
-     3. Anything else lands in B — this includes MINOR/MAJOR defects and
-        SLIGHTLY_CROOKED curvature, which act as a "Grade B ceiling".
-
-A criterion that returns UNKNOWN (e.g. colour rejected for excessive
-glare/shadow) does not veto the grade — it only adds the ``incomplete_analysis``
-flag and falls through to the remaining criteria.
-
-Includes flags for certain cases:
-    - low_confidence       — YOLO detection conf below CONFIDENCE_FLOOR
-    - incomplete_analysis  — at least one criterion returned UNKNOWN
-"""
 
 from config import load_config
 

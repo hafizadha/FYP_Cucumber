@@ -92,7 +92,7 @@ def main() -> None:
             cv2.imwrite(str(roi_path), roi_bgra)
             crops.append((i, crop_bgr, roi_bgra, crop_mask, conf, roi_path))
 
-        # Step 2: curvature + colour analysis (pure functions, parallelisable)
+        # Step 2: curvature + colour analysis
         def _analyze(rec: tuple) -> dict:
             idx, crop_bgr, roi_bgra, mask_bool, conf, roi_path = rec
             try:
@@ -189,7 +189,7 @@ def main() -> None:
 
 
 def _round_nan(x: float, ndigits: int = 4) -> float | str:
-    return round(x, ndigits) if x == x else ""  # nan -> blank for CSV
+    return round(x, ndigits) if x == x else ""  
 
 
 if __name__ == "__main__":
