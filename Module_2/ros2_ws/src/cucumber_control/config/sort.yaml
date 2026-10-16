@@ -1,44 +1,64 @@
-# sort_controller — grade -> sort FSM (PLAN.md Week 3).
+# sort_controller — grade -> pick/place loop (MoveIt execute + JTC gripper).
+# Motion flow ported from the working waste_sorting reference.
 # Override any value on the command line:
 #   ros2 run cucumber_control sort_controller --ros-args -p approach_height_m:=0.10
 /sort_controller:
   ros__parameters:
-    # MoveIt group / end-effector link (must match the SRDF).
+    # MoveIt group / end-effector link (must match the cocoabot SRDF/URDF).
     arm_group: arm_group
     ee_link: tcp_link
-    # Named joint pose the arm holds while scanning for a cucumber. Must match
-    # arm_home's startup pose so the camera keeps pointing at the tray.
+    # Named joint poses (defined in moveit_interface.ARM_POSES).
     scan_pose: scanning
+    rest_pose: rest
 
-    # Planning.
-    velocity_scaling: 0.3
-    accel_scaling: 0.3
-    pos_tol_m: 0.01
-    ang_tol_rad: 0.1
-    constrain_orientation: true
-    # Gripper-down base roll (pi); yaw comes from GradeResult.pick_angle_rad.
+    # Planning — position-only by default (proven to solve on hardware).
+    velocity_scaling: 1.0
+    accel_scaling: 1.0
+    pos_tol_m: 0.02
+    ang_tol_rad: 0.25
+    constrain_orientation: false
     grasp_roll: 3.14159
 
-    # Grasp / drop sequence (metres).
+    # Sequence heights / offsets (metres, base_link).
     approach_height_m: 0.08
     lift_height_m: 0.10
-    grasp_depth_offset_m: 0.0
-    drop_clearance_m: 0.08
-    # Clamp a noisy pick height to the tray plane.
-    tray_z: 0.0
-    tray_z_tol_m: 0.03
+    wait_after_lift_s: 0.5
+    bin_hover_m: 0.10
+    bin_release_m: 0.03
+    retreat_height_m: 0.10
 
-    # Safety: only act on a confident, valid, graspable grade.
+    # Manual correction for residual camera-mount (hand-eye) error.
+    pick_offset_x: 0.0
+    pick_offset_y: 0.0
+    pick_offset_z: 0.0
+    # Snap the grasp height to a known tray plane (robust to depth noise).
+    use_fixed_pick_z: false
+    pick_z_fixed: 0.21
+
+    # Workspace guard (base_link): no motion outside this box.
+    min_x: 0.10
+    max_x: 1.10
+    min_y: -0.45
+    max_y: 0.45
+    min_z: 0.02
+    max_z: 0.45
+
+    # Safety.
     confidence_floor: 0.5
-    publish_scene: true
-    # 0.0 => wait forever for a grade.
-    wait_grade_timeout_s: 0.0
+    wait_grade_timeout_s: 0.0     # 0.0 => wait forever
 
     # Topics.
     grade_topic: /cucumber/grade_result
     scan_enable_topic: /cucumber/scan_enable
 
-    # Gripper: 'open' named state + explicit grasp closure angle (rad).
-    # Range 0.0 (fully closed) .. 0.7 (fully open); tuned to cucumber diameter.
+    # Readiness gate: only scan once perception reports ready.
+    # NOTE: the depth node is intentionally NOT here — the arm must home to the
+    # scan pose even when the depth camera is unavailable (fixed-Z pick).
+    wait_for_ready: true
+    ready_topics: "/cucumber/seg_node/ready,/cucumber/analysis_node/ready"
+    ready_timeout_s: 120.0
+    ready_discovery_s: 5.0
+
+    # Gripper: single actuated joint (left is a URDF mimic).
     gripper_open: open
-    gripper_close_rad: 0.3
+    gripper_close_rad: 0.0

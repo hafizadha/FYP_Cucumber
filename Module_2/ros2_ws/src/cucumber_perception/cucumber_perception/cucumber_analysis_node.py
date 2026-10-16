@@ -28,15 +28,23 @@ sort_controller scan latch until it exists).
 from __future__ import annotations
 
 import math
+import threading
 import time
 from pathlib import Path
 
 import cv2
 import numpy as np
 import rclpy
+import tf2_ros
+from geometry_msgs.msg import PointStamped
+from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from rclpy.time import Time
+from sensor_msgs.msg import CameraInfo
 from std_msgs.msg import Bool
+from tf2_geometry_msgs import do_transform_point
 
 from cucumber_msgs.msg import (
     ColourResult,
@@ -48,6 +56,7 @@ from cucumber_msgs.msg import (
 )
 
 from cucumber_perception.module1 import ensure_module1_on_path, repo_root
+from cucumber_perception.readiness import ReadyPublisher
 from cucumber_perception.stability import StabilityGate
 
 
@@ -84,7 +93,45 @@ class CucumberAnalysisNode(Node):
         self.declare_parameter("timer_rate_hz", 10.0)
         self.declare_parameter("save_output_images", True)
         self.declare_parameter("output_dir", "")
+        # Latched readiness (analysis library imported); arm_home waits on it.
+        self.declare_parameter("ready_topic", "/cucumber/analysis_node/ready")
 
+        # ── fixed-Z-plane grasp (no depth stream needed) ──────────────────────
+        # Compute the pick point by intersecting the pixel ray with a horizontal
+        # plane at z = pick_z_fixed in the arm frame. This removes the dependency
+        # on the depth camera entirely (the reference waste_sorting flow).
+        self.declare_parameter("camera_info_topic", "/camera/color/camera_info")
+        self.declare_parameter("camera_frame", "camera_color_optical_frame")
+        self.declare_parameter("target_frame", "base_link")
+        self.declare_parameter("use_fixed_pick_z", True)
+        self.declare_parameter("pick_z_fixed", 0.21)
+        self.declare_parameter("tf_timeout_s", 0.2)
+
+        self._camera_info_topic = str(
+            self.get_parameter("camera_info_topic").value
+        )
+        self._camera_frame = str(self.get_parameter("camera_frame").value)
+        self._target_frame = str(self.get_parameter("target_frame").value).strip()
+        self._use_fixed_z = bool(self.get_parameter("use_fixed_pick_z").value)
+        self._pick_z_fixed = float(self.get_parameter("pick_z_fixed").value)
+        self._tf_timeout = float(self.get_parameter("tf_timeout_s").value)
+        self._fx = self._fy = self._cx = self._cy = None
+        # The Orbbec image headers use short frames ("color_optical_frame");
+        # TF publishes the namespaced ones ("camera_color_optical_frame").
+        self._frame_alias = {
+            "color_optical_frame": "camera_color_optical_frame",
+            "depth_optical_frame": "camera_depth_optical_frame",
+            "camera_color_optical_frame": "camera_color_optical_frame",
+        }
+
+        self._ready_topic = str(self.get_parameter("ready_topic").value)
+        # Advertise readiness before the (heavier) analysis-library imports so
+        # the arm's discovery window sees it; publish True once ready below.
+        self._ready = ReadyPublisher(self, self._ready_topic)
+        # TF for pixel-ray -> base_link (fixed-Z grasp).
+        self._tf_buffer = tf2_ros.Buffer()
+        self._tf_listener = tf2_ros.TransformListener(self._tf_buffer, self)
+        self._tf_warned = False
         self._detections_topic = self.get_parameter("detections_topic").value
         self._depth_result_topic = self.get_parameter("depth_result_topic").value
         self._grasp_max_age_s = float(self.get_parameter("grasp_max_age_s").value)
@@ -164,9 +211,10 @@ class CucumberAnalysisNode(Node):
         self._defect_model = None
         self._defect_model_loader = None
         self._defect_model_last_used = 0.0
+        self._defect_lock = threading.Lock()
         if load_defect_model:
             self.get_logger().info(
-                "Defect stack will import + load lazily on the first grade."
+                "Defect stack preloaded in the background at startup."
             )
 
         # ── state ─────────────────────────────────────────────────────────────
@@ -174,6 +222,8 @@ class CucumberAnalysisNode(Node):
         self._last_detection = 0.0
         # Freshest depth result: dict(x, y, z, tilt, frame, instance_id, t).
         self._last_depth: dict | None = None
+        # Where the last grasp point came from ("depth" | "plane" | "").
+        self._grasp_source = ""
         # Scan latch mirrored from sort_controller.
         self._scan_enabled = True
 
@@ -192,6 +242,11 @@ class CucumberAnalysisNode(Node):
         )
         self._sub = self.create_subscription(
             CucumberDetection, self._detections_topic, self._on_detection, 10
+        )
+        # Intrinsics for the fixed-Z pixel-ray projection.
+        self.create_subscription(
+            CameraInfo, self._camera_info_topic, self._on_camera_info,
+            qos_profile_sensor_data,
         )
         # Grasp source: the depth node's base-frame 3D point (Week 3).
         self._depth_sub = self.create_subscription(
@@ -220,6 +275,21 @@ class CucumberAnalysisNode(Node):
                 f"Saving grade-analysis images to: {self._output_dir}"
             )
 
+        # Readiness: the analysis library is imported and the node can grade.
+        self._ready.set_ready(True)
+
+        # Preload the (heavy) defect model in the background so it is ready
+        # before the first cucumber, without delaying readiness/scanning.
+        if load_defect_model:
+            threading.Thread(target=self._warmup_defect_model, daemon=True).start()
+
+    def _warmup_defect_model(self) -> None:
+        self.get_logger().info("Preloading defect segmentation model in background...")
+        try:
+            self._ensure_defect_model()
+        except Exception as exc:  # noqa: BLE001
+            self.get_logger().warn(f"Defect model preload failed: {exc}")
+
     # ── detection stream ──────────────────────────────────────────────────────
 
     def _on_detection(self, msg: CucumberDetection) -> None:
@@ -242,6 +312,82 @@ class CucumberAnalysisNode(Node):
         self._run_analysis(msg, roi)
         self._gate.reset()
         self._latched = True  # wait for the cucumber to leave before re-grading
+
+    def _on_camera_info(self, msg: CameraInfo) -> None:
+        if self._fx is None:
+            self._fx = float(msg.k[0])
+            self._fy = float(msg.k[4])
+            self._cx = float(msg.k[2])
+            self._cy = float(msg.k[5])
+            self.get_logger().info(
+                f"Intrinsics: fx={self._fx:.2f} fy={self._fy:.2f} "
+                f"cx={self._cx:.2f} cy={self._cy:.2f}"
+            )
+
+    def _lookup(self, target: str, source: str, stamp):
+        """TF lookup with a stamped attempt then a latest-time fallback."""
+        try:
+            return self._tf_buffer.lookup_transform(
+                target, source, stamp, timeout=Duration(seconds=self._tf_timeout)
+            )
+        except Exception:  # noqa: BLE001
+            try:
+                return self._tf_buffer.lookup_transform(
+                    target, source, Time(),
+                    timeout=Duration(seconds=self._tf_timeout),
+                )
+            except Exception as exc:  # noqa: BLE001
+                if not self._tf_warned:
+                    self.get_logger().warn(
+                        f"No TF {source} -> {target} ({exc}); fixed-Z grasp off."
+                    )
+                    self._tf_warned = True
+                return None
+
+    def _pixel_to_base_on_plane(
+        self, u: float, v: float, stamp, src_frame: str
+    ):
+        """Intersect the pixel ray with the plane z=pick_z_fixed in target_frame.
+
+        Returns ``(x, y, z)`` in ``target_frame`` or ``None``. No depth needed.
+        """
+        if self._fx is None or not self._target_frame:
+            return None
+        if not src_frame:
+            src_frame = self._camera_frame
+
+        xn = (float(u) - self._cx) / self._fx
+        yn = (float(v) - self._cy) / self._fy
+
+        p0 = PointStamped()
+        p0.header.frame_id = src_frame
+        p0.header.stamp = stamp
+        p0.point.x = p0.point.y = p0.point.z = 0.0
+
+        p1 = PointStamped()
+        p1.header.frame_id = src_frame
+        p1.header.stamp = stamp
+        p1.point.x = xn
+        p1.point.y = yn
+        p1.point.z = 1.0
+
+        tf = self._lookup(self._target_frame, src_frame, stamp)
+        if tf is None:
+            return None
+        o = do_transform_point(p0, tf).point
+        q = do_transform_point(p1, tf).point
+
+        dz = float(q.z - o.z)
+        if abs(dz) < 1e-6:
+            return None
+        s = (self._pick_z_fixed - float(o.z)) / dz
+        if s <= 0.0:
+            return None
+        return (
+            float(o.x + s * (q.x - o.x)),
+            float(o.y + s * (q.y - o.y)),
+            float(self._pick_z_fixed),
+        )
 
     def _on_depth_result(self, msg: Depth3DResult) -> None:
         self._last_depth = {
@@ -304,53 +450,55 @@ class CucumberAnalysisNode(Node):
 
     def _ensure_defect_model(self):
         """Import + load the defect model on first use; return it (or None)."""
-        if self._defect_model is not None:
-            return self._defect_model
-        if not self._load_defect_model:
-            return None
-
-        if self._analyze_defects is None:
-            # Deferred import: pulling defect_analysis in also imports torch.
-            self._analyze_defects = self._import_attr(
-                "defect_analysis", "analyze_defects"
-            )
-            if self._analyze_defects is None:
-                self._load_defect_model = False
+        with self._defect_lock:
+            if self._defect_model is not None:
+                return self._defect_model
+            if not self._load_defect_model:
                 return None
-            self._defect_model_loader = self._import_attr(
-                "defect_analysis", "get_defect_model"
-            )
 
-        if self._defect_model_loader is None:
-            return None
-        try:
-            self._defect_model = self._defect_model_loader()
-            self.get_logger().info("Defect segmentation model loaded.")
-        except Exception as exc:  # noqa: BLE001
-            self.get_logger().warn(
-                f"Defect model unavailable ({exc}); defects set UNKNOWN."
-            )
-            self._load_defect_model = False
-        return self._defect_model
+            if self._analyze_defects is None:
+                # Deferred import: pulling defect_analysis in also imports torch.
+                self._analyze_defects = self._import_attr(
+                    "defect_analysis", "analyze_defects"
+                )
+                if self._analyze_defects is None:
+                    self._load_defect_model = False
+                    return None
+                self._defect_model_loader = self._import_attr(
+                    "defect_analysis", "get_defect_model"
+                )
+
+            if self._defect_model_loader is None:
+                return None
+            try:
+                self._defect_model = self._defect_model_loader()
+                self.get_logger().info("Defect segmentation model loaded.")
+            except Exception as exc:  # noqa: BLE001
+                self.get_logger().warn(
+                    f"Defect model unavailable ({exc}); defects set UNKNOWN."
+                )
+                self._load_defect_model = False
+            return self._defect_model
 
     def _maybe_unload_defect_model(self, now: float) -> None:
-        if (
-            self._defect_model is not None
-            and self._defect_model_idle_unload_s > 0.0
-            and (now - self._defect_model_last_used) > self._defect_model_idle_unload_s
-        ):
-            self._defect_model = None
-            try:
-                import torch
+        with self._defect_lock:
+            if (
+                self._defect_model is not None
+                and self._defect_model_idle_unload_s > 0.0
+                and (now - self._defect_model_last_used) > self._defect_model_idle_unload_s
+            ):
+                self._defect_model = None
+                try:
+                    import torch
 
-                if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
-            except Exception:  # noqa: BLE001
-                pass
-            self.get_logger().info(
-                "Defect model unloaded after idle "
-                f"({self._defect_model_idle_unload_s:.0f}s); memory freed."
-            )
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+                except Exception:  # noqa: BLE001
+                    pass
+                self.get_logger().info(
+                    "Defect model unloaded after idle "
+                    f"({self._defect_model_idle_unload_s:.0f}s); memory freed."
+                )
 
     # ── helpers ───────────────────────────────────────────────────────────────
 
@@ -455,11 +603,18 @@ class CucumberAnalysisNode(Node):
         self._publish_defect(
             header, msg.instance_id, rot_pct, scar_pct, defects_cat
         )
-        self._publish_grade(header, msg.instance_id, grade, conf, flags)
+        self._publish_grade(
+            header, msg.instance_id, grade, conf, flags,
+            float(msg.centroid_x), float(msg.centroid_y),
+        )
 
         self.get_logger().info(
-            "Grade %s (conf %.2f) — curvature=%s colour=%s defects=%s flags=[%s]"
-            % (grade, conf, curv_cat, color_grade, defects_cat, ", ".join(flags))
+            "Grade %s (conf %.2f) — curvature=%s colour=%s defects=%s "
+            "grasp=%s flags=[%s]"
+            % (
+                grade, conf, curv_cat, color_grade, defects_cat,
+                self._grasp_source or "none", ", ".join(flags),
+            )
         )
 
         self._save_outputs(
@@ -579,7 +734,7 @@ class CucumberAnalysisNode(Node):
         out.category = category
         self._defect_pub.publish(out)
 
-    def _publish_grade(self, header, instance_id, grade, conf, flags):
+    def _publish_grade(self, header, instance_id, grade, conf, flags, u, v):
         out = GradeResult()
         out.header = header
         out.instance_id = instance_id
@@ -587,28 +742,34 @@ class CucumberAnalysisNode(Node):
         out.confidence = float(conf)
         out.flags = list(flags)
 
-        # Grasp target from the depth node's base-frame 3D point (Week 3).
+        # Grasp target: prefer a fresh base-frame depth point; otherwise derive
+        # it from the pixel ray intersected with the fixed-Z plane (no depth).
+        pick = None
         grasp = self._fresh_grasp()
         if grasp is not None:
-            out.pick_xyz.x = float(grasp["x"])
-            out.pick_xyz.y = float(grasp["y"])
-            out.pick_xyz.z = float(grasp["z"])
+            pick = (grasp["x"], grasp["y"], grasp["z"])
             out.pick_angle_rad = float(grasp["tilt"])
+            self._grasp_source = "depth"
+        elif self._use_fixed_z:
+            raw = (header.frame_id or "").strip()
+            src = self._frame_alias.get(raw, raw) or self._camera_frame
+            pick = self._pixel_to_base_on_plane(u, v, header.stamp, src)
+            out.pick_angle_rad = 0.0
+            if pick is not None:
+                self._grasp_source = "plane"
+
+        if pick is not None:
+            out.pick_xyz.x = float(pick[0])
+            out.pick_xyz.y = float(pick[1])
+            out.pick_xyz.z = float(pick[2])
         else:
-            # No fresh 3D point => no grasp target. sort_controller must not move.
+            # No 3D point at all => no grasp target. sort_controller must not move.
             out.pick_xyz.x = out.pick_xyz.y = out.pick_xyz.z = 0.0
             out.pick_angle_rad = 0.0
             out.flags.append("no_grasp")
-            d = self._last_depth
             self.get_logger().warn(
-                "No usable grasp: "
-                + (
-                    "no depth_result received yet"
-                    if d is None
-                    else f"depth stale/other frame (frame='{d['frame']}', "
-                    f"need '{self._grasp_frame}')"
-                )
-                + " -> GradeResult.pick_xyz=0 (no_grasp)."
+                "No usable grasp: no depth point and fixed-Z projection failed "
+                "(check camera_info + TF camera->base_link) -> pick_xyz=0."
             )
         self._grade_pub.publish(out)
 

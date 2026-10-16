@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
-"""
-Module 1 vision bringup: camera + cucumber_perception (+ AgroBot arm).
+"""AgroBot vision + arm bringup.
 
-PLAN.md Week 1 / Week 4: establishes real perception before arm integration.
+Camera + cucumber_perception + (optional) the cocoabot arm stack + the
+grade->sort loop. The arm model/MoveIt/controllers and the serial servo driver
+come from the external ``cocoabot_ws`` (consumed read-only); this workspace owns
+the perception, the loop controller (``cucumber_control/sort_controller``) and
+the launch wiring.
 
-By default (``with_arm:=true``) this also launches the AgroBot MoveIt stack from
-``agrobot_sim_ws``, homes the arm to the ``scanning`` pose and sets the gripper
-to ``partial_open``; on shutdown the gripper ``close``s and the arm returns to
-``rest``. The arm requires the ``agrobot_sim_ws`` workspace to be
-sourced (``run_module1.sh`` does this automatically); if the packages are not
-found, the arm is skipped with a warning and vision still runs.
+Chain::
 
-Pass ``hardware:=true`` to also drive the real bus servos: it includes
-``hardware.launch.py`` (``ros_robot_controller`` board + ``robot_hw`` bridge),
-which mirrors ``/joint_states`` onto the physical arm.
+    camera -> perception -> /cucumber/grade_result
+        -> sort_controller (MoveIt /move_action + gripper JTC)
+        -> cocoabot ros2_control (mock) -> /joint_states
+        -> robot_arm_controller -> ros_robot_controller -> bus servos
+
+Launch args:
+    with_arm:=true      bring up the cocoabot MoveIt stack (demo.launch.py)
+    hardware:=true      also start the STM32 serial driver + robot_arm_controller
+    with_sort:=true     run sort_controller (the grade->pick/place loop)
+    arm_rviz:=true      open RViz with the arm
 """
 from __future__ import annotations
 
@@ -21,14 +26,10 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (
-    DeclareLaunchArgument,
-    IncludeLaunchDescription,
-    TimerAction,
-)
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PythonExpression
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -45,69 +46,49 @@ def generate_launch_description() -> LaunchDescription:
         ),
         DeclareLaunchArgument("conf", default_value="0.8"),
         DeclareLaunchArgument("process_rate_hz", default_value="10.0"),
+        DeclareLaunchArgument("depth_registration", default_value="true"),
         DeclareLaunchArgument(
-            "depth_registration", default_value="true",
-            description="Align depth to colour for the depth back-projection node.",
+            "run_depth", default_value="false",
+            description="Depth back-projection node (off: fixed-Z grasp needs no depth).",
         ),
-        DeclareLaunchArgument(
-            "run_depth", default_value="true",
-            description="Run cucumber_depth_node (Week 3 depth back-projection).",
-        ),
-        DeclareLaunchArgument(
-            "show_window", default_value="false",
-            description="Show the live cv2 XYZ/distance window (debug).",
-        ),
-        DeclareLaunchArgument(
-            "enable_ir", default_value="false",
-            description="Enable the unused IR stream (kept off to save CPU).",
-        ),
-        DeclareLaunchArgument(
-            "color_fps", default_value="30",
-            description="Camera colour rate; device only supports 30 (15 makes the driver loop).",
-        ),
-        DeclareLaunchArgument(
-            "depth_fps", default_value="30",
-            description="Camera depth rate; device only supports 30.",
-        ),
+        DeclareLaunchArgument("enable_ir", default_value="false"),
+        DeclareLaunchArgument("color_fps", default_value="30"),
+        DeclareLaunchArgument("depth_fps", default_value="30"),
         DeclareLaunchArgument(
             "with_arm", default_value="true",
-            description="Launch the AgroBot arm and home it to the scanning pose.",
+            description="Bring up the cocoabot MoveIt arm stack.",
         ),
-        DeclareLaunchArgument("arm_start_pose", default_value="scanning"),
-        DeclareLaunchArgument("arm_stop_pose", default_value="rest"),
-        DeclareLaunchArgument("arm_start_gripper", default_value="partial_open"),
-        DeclareLaunchArgument("arm_stop_gripper", default_value="close"),
         DeclareLaunchArgument(
             "arm_rviz", default_value="false",
-            description="Open RViz with the arm (heavy; opt-in for debugging).",
-        ),
-        DeclareLaunchArgument(
-            "run_arm_home", default_value="true",
-            description=(
-                "Run the arm_home node inside this launch. Set false when an "
-                "external coordinator (run_module1.sh) owns its lifecycle so "
-                "the arm can return to rest before the stack is torn down."
-            ),
+            description="Open RViz with the arm (heavy; opt-in).",
         ),
         DeclareLaunchArgument(
             "hardware", default_value="false",
-            description="Also drive the real bus servos from /joint_states.",
+            description="Enable the real bus-servo controller (ros_robot_controller).",
         ),
         DeclareLaunchArgument(
-            "with_sort", default_value="false",
+            "with_sort", default_value="true",
             description=(
-                "Run sort_controller (Week 3 grade->sort FSM). Requires the arm; "
-                "the controller holds the 'scanning' pose, same as arm_home."
+                "Run sort_controller (the grade->pick/place loop). Without it a "
+                "grade is published but nothing moves the arm."
             ),
         ),
         DeclareLaunchArgument("sort_scan_pose", default_value="scanning"),
         DeclareLaunchArgument("sort_approach_height_m", default_value="0.08"),
         DeclareLaunchArgument("sort_lift_height_m", default_value="0.10"),
-        DeclareLaunchArgument("sort_drop_clearance_m", default_value="0.08"),
+        DeclareLaunchArgument("sort_bin_hover_m", default_value="0.10"),
+        DeclareLaunchArgument("sort_bin_release_m", default_value="0.03"),
+        DeclareLaunchArgument("sort_retreat_height_m", default_value="0.10"),
         DeclareLaunchArgument("sort_confidence_floor", default_value="0.5"),
-        DeclareLaunchArgument("sort_publish_scene", default_value="true"),
-        DeclareLaunchArgument("sort_constrain_orientation", default_value="true"),
-        DeclareLaunchArgument("sort_grasp_roll", default_value="3.14159"),
+        DeclareLaunchArgument("sort_constrain_orientation", default_value="false"),
+        DeclareLaunchArgument("sort_use_fixed_pick_z", default_value="false"),
+        DeclareLaunchArgument("sort_pick_z_fixed", default_value="0.21"),
+        DeclareLaunchArgument("sort_pick_offset_x", default_value="0.0"),
+        DeclareLaunchArgument("sort_pick_offset_y", default_value="0.0"),
+        DeclareLaunchArgument(
+            "arm_start_pose", default_value="scanning",
+            description="(retained for compatibility; sort_controller owns homing)",
+        ),
     ]
 
     camera = IncludeLaunchDescription(
@@ -128,12 +109,8 @@ def generate_launch_description() -> LaunchDescription:
             os.path.join(perception_share, "launch", "perception.launch.py")
         ),
         launch_arguments={
-            "color_topic": [
-                "/", LaunchConfiguration("camera_name"), "/color/image_raw"
-            ],
-            "depth_topic": [
-                "/", LaunchConfiguration("camera_name"), "/depth/image_raw"
-            ],
+            "color_topic": ["/", LaunchConfiguration("camera_name"), "/color/image_raw"],
+            "depth_topic": ["/", LaunchConfiguration("camera_name"), "/depth/image_raw"],
             "camera_info_topic": [
                 "/", LaunchConfiguration("camera_name"), "/color/camera_info"
             ],
@@ -141,60 +118,36 @@ def generate_launch_description() -> LaunchDescription:
             "conf": LaunchConfiguration("conf"),
             "process_rate_hz": LaunchConfiguration("process_rate_hz"),
             "run_depth": LaunchConfiguration("run_depth"),
-            "show_window": LaunchConfiguration("show_window"),
         }.items(),
     )
 
     actions = args + [camera, perception]
 
-    # ── AgroBot arm bringup (optional) ────────────────────────────────────────
+    # ── cocoabot MoveIt arm stack (external, read-only) ───────────────────────
     try:
-        agrobot_share = get_package_share_directory("agrobot_moveit_config")
-        get_package_share_directory("agrobot_scene")
+        cocoabot_share = get_package_share_directory("cocoabot_moveit_config")
         arm_available = True
     except Exception:  # noqa: BLE001
         arm_available = False
         print(
-            "[module1_only] agrobot packages not found; skipping arm bringup. "
-            "Source agrobot_sim_ws/install/setup.bash or use run_module1.sh."
+            "[module1_only] cocoabot_moveit_config not found; skipping arm. "
+            "Source cocoabot_ws (HARDWARE_WS) or use with_arm:=false."
         )
 
     if arm_available:
-        arm_demo = IncludeLaunchDescription(
+        # demo.launch.py = rsp + move_group + mock ros2_control + controller spawners.
+        arm = IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
-                os.path.join(agrobot_share, "launch", "demo.launch.py")
+                os.path.join(cocoabot_share, "launch", "demo.launch.py")
             ),
-            launch_arguments={"use_rviz": LaunchConfiguration("arm_rviz")}.items(),
+            launch_arguments={
+                "use_rviz": LaunchConfiguration("arm_rviz"),
+            }.items(),
             condition=IfCondition(LaunchConfiguration("with_arm")),
         )
-        arm_home = Node(
-            package="agrobot_scene",
-            executable="arm_home",
-            name="arm_home",
-            output="screen",
-            parameters=[{
-                "start_pose": ParameterValue(
-                    LaunchConfiguration("arm_start_pose"), value_type=str
-                ),
-                "stop_pose": ParameterValue(
-                    LaunchConfiguration("arm_stop_pose"), value_type=str
-                ),
-                "start_gripper": ParameterValue(
-                    LaunchConfiguration("arm_start_gripper"), value_type=str
-                ),
-                "stop_gripper": ParameterValue(
-                    LaunchConfiguration("arm_stop_gripper"), value_type=str
-                ),
-            }],
-            condition=IfCondition(PythonExpression([
-                "'", LaunchConfiguration("with_arm"), "' == 'true' and '",
-                LaunchConfiguration("run_arm_home"), "' == 'true'",
-            ])),
-        )
-        # Give move_group a head start; the node also waits for /move_action.
-        actions += [arm_demo, TimerAction(period=8.0, actions=[arm_home])]
+        actions.append(arm)
 
-    # ── real hardware bridge (optional) ──────────────────────────────────────
+    # ── real hardware: STM32 serial driver + joint-state -> servo bridge ──────
     hardware = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(bringup_share, "launch", "hardware.launch.py")
@@ -203,16 +156,13 @@ def generate_launch_description() -> LaunchDescription:
     )
     actions.append(hardware)
 
-    # ── sort_controller (optional, Week 3) ───────────────────────────────────
+    # ── sort_controller: the grade -> pick/place loop ─────────────────────────
     try:
         control_share = get_package_share_directory("cucumber_control")
         control_available = True
     except Exception:  # noqa: BLE001
         control_available = False
-        print(
-            "[module1_only] cucumber_control not found; sort_controller skipped. "
-            "Build/source ros2_ws to enable with_sort."
-        )
+        print("[module1_only] cucumber_control not found; sort_controller skipped.")
 
     if control_available:
         sort_params = os.path.join(control_share, "config", "sort.yaml")
@@ -233,26 +183,37 @@ def generate_launch_description() -> LaunchDescription:
                     "lift_height_m": ParameterValue(
                         LaunchConfiguration("sort_lift_height_m"), value_type=float
                     ),
-                    "drop_clearance_m": ParameterValue(
-                        LaunchConfiguration("sort_drop_clearance_m"), value_type=float
+                    "bin_hover_m": ParameterValue(
+                        LaunchConfiguration("sort_bin_hover_m"), value_type=float
+                    ),
+                    "bin_release_m": ParameterValue(
+                        LaunchConfiguration("sort_bin_release_m"), value_type=float
+                    ),
+                    "retreat_height_m": ParameterValue(
+                        LaunchConfiguration("sort_retreat_height_m"), value_type=float
                     ),
                     "confidence_floor": ParameterValue(
                         LaunchConfiguration("sort_confidence_floor"), value_type=float
                     ),
-                    "publish_scene": ParameterValue(
-                        LaunchConfiguration("sort_publish_scene"), value_type=bool
-                    ),
                     "constrain_orientation": ParameterValue(
                         LaunchConfiguration("sort_constrain_orientation"), value_type=bool
                     ),
-                    "grasp_roll": ParameterValue(
-                        LaunchConfiguration("sort_grasp_roll"), value_type=float
+                    "use_fixed_pick_z": ParameterValue(
+                        LaunchConfiguration("sort_use_fixed_pick_z"), value_type=bool
+                    ),
+                    "pick_z_fixed": ParameterValue(
+                        LaunchConfiguration("sort_pick_z_fixed"), value_type=float
+                    ),
+                    "pick_offset_x": ParameterValue(
+                        LaunchConfiguration("sort_pick_offset_x"), value_type=float
+                    ),
+                    "pick_offset_y": ParameterValue(
+                        LaunchConfiguration("sort_pick_offset_y"), value_type=float
                     ),
                 },
             ],
             condition=IfCondition(LaunchConfiguration("with_sort")),
         )
-        # Give move_group + camera a head start before the FSM homes to scanning.
-        actions.append(TimerAction(period=10.0, actions=[sort_controller]))
+        actions.append(sort_controller)
 
     return LaunchDescription(actions)

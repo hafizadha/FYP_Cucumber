@@ -22,9 +22,7 @@ Publishes:
 
   * ``/cucumber/depth_result``  (``cucumber_msgs/Depth3DResult``)
   * ``/cucumber/depth/vis_frame`` (``sensor_msgs/Image``) — mask + box + XYZ/distance
-
-An optional live ``cv2.imshow`` window (``show_window``) mirrors the cocoa-pod
-bringup so the feed, bounding box and ``X/Y/Z`` + distance can be eyeballed.
+    (opt-in; set ``publish_vis`` for rqt/RViz)
 
 Requires ``depth_registration:=true`` on the camera so depth is pixel-aligned to
 colour (see ``cucumber_bringup/launch/camera.launch.py``).
@@ -48,6 +46,8 @@ from sensor_msgs.msg import CameraInfo, Image
 from tf2_geometry_msgs import do_transform_point
 
 from cucumber_msgs.msg import CucumberDetection, Depth3DResult
+
+from cucumber_perception.readiness import ReadyPublisher
 
 
 def _as_uint8(seq) -> np.ndarray:
@@ -77,8 +77,10 @@ class CucumberDepthNode(Node):
         self.declare_parameter("depth_scale", 0.001)
         self.declare_parameter("min_depth_m", 0.1)
         self.declare_parameter("max_depth_m", 3.0)
-        self.declare_parameter("show_window", True)
         self.declare_parameter("publish_vis", True)
+        # Latched readiness (published once the camera is actually streaming:
+        # intrinsics + a depth frame); arm_home waits on it.
+        self.declare_parameter("ready_topic", "/cucumber/depth_node/ready")
 
         self._detections_topic = self.get_parameter("detections_topic").value
         self._depth_topic = self.get_parameter("depth_topic").value
@@ -93,17 +95,17 @@ class CucumberDepthNode(Node):
         self._depth_scale = float(self.get_parameter("depth_scale").value)
         self._min_depth = float(self.get_parameter("min_depth_m").value)
         self._max_depth = float(self.get_parameter("max_depth_m").value)
-        self._show_window = bool(self.get_parameter("show_window").value)
         self._publish_vis = bool(self.get_parameter("publish_vis").value)
+        self._ready_topic = str(self.get_parameter("ready_topic").value)
 
         self._bridge = CvBridge()
         self._fx = self._fy = self._cx = self._cy = None
         self._depth: np.ndarray | None = None
         self._depth_encoding = ""
         self._color: np.ndarray | None = None
-        self._window_error_logged = False
         self._tf_error_logged = False
         self._tf_ok_logged = False
+        self._ready_sent = False
 
         # TF: camera_optical -> base_link (camera is a fixed child of link_5).
         self._tf_buffer = tf2_ros.Buffer()
@@ -128,24 +130,33 @@ class CucumberDepthNode(Node):
             CucumberDetection, self._detections_topic, self._on_detection, 10
         )
 
+        # Readiness is published on the first camera_info + depth frame so the
+        # arm only starts scanning once the camera is actually streaming.
+        self._ready = ReadyPublisher(self, self._ready_topic)
+
         self.get_logger().info(
-            "Depth node ready: depth=%s info=%s frame=%s"
+            "Depth node up: depth=%s info=%s frame=%s (awaiting camera stream)"
             % (self._depth_topic, self._camera_info_topic, self._camera_frame)
         )
 
     # ── inputs ────────────────────────────────────────────────────────────────
 
+    def _maybe_ready(self) -> None:
+        if not self._ready_sent and self._fx is not None and self._depth is not None:
+            self._ready_sent = True
+            self._ready.set_ready(True)
+
     def _on_camera_info(self, msg: CameraInfo) -> None:
-        if self._fx is not None:
-            return
-        self._fx = float(msg.k[0])
-        self._fy = float(msg.k[4])
-        self._cx = float(msg.k[2])
-        self._cy = float(msg.k[5])
-        self.get_logger().info(
-            f"Intrinsics: fx={self._fx:.2f} fy={self._fy:.2f} "
-            f"cx={self._cx:.2f} cy={self._cy:.2f}"
-        )
+        if self._fx is None:
+            self._fx = float(msg.k[0])
+            self._fy = float(msg.k[4])
+            self._cx = float(msg.k[2])
+            self._cy = float(msg.k[5])
+            self.get_logger().info(
+                f"Intrinsics: fx={self._fx:.2f} fy={self._fy:.2f} "
+                f"cx={self._cx:.2f} cy={self._cy:.2f}"
+            )
+        self._maybe_ready()
 
     def _on_depth(self, msg: Image) -> None:
         try:
@@ -160,6 +171,7 @@ class CucumberDepthNode(Node):
                     dtype=np.uint16,
                 )
             self._depth_encoding = msg.encoding
+            self._maybe_ready()
         except Exception as exc:  # noqa: BLE001
             self.get_logger().warn(f"Depth conversion failed: {exc}")
 
@@ -227,7 +239,7 @@ class CucumberDepthNode(Node):
         bx, by, bz, frame_id = self._resolve_point(msg.header, x, y, z)
 
         self._publish_depth_result(msg, bx, by, bz, tilt, frame_id)
-        if self._publish_vis or self._show_window:
+        if self._publish_vis:
             self._annotate(
                 msg, roi, crop_mask, (u, v), bx, by, bz, distance, frame_id, True
             )
@@ -381,25 +393,6 @@ class CucumberDepthNode(Node):
             out = self._bridge.cv2_to_imgmsg(vis, encoding="bgr8")
             out.header = msg.header
             self._vis_pub.publish(out)
-
-        if self._show_window:
-            try:
-                cv2.imshow("Cucumber 3D Detection", vis)
-                cv2.waitKey(1)
-            except Exception as exc:  # noqa: BLE001
-                if not self._window_error_logged:
-                    self.get_logger().warn(
-                        f"cv2.imshow unavailable ({exc}); set show_window:=false."
-                    )
-                    self._window_error_logged = True
-
-    def destroy_node(self) -> bool:
-        if self._show_window:
-            try:
-                cv2.destroyAllWindows()
-            except Exception:  # noqa: BLE001
-                pass
-        return super().destroy_node()
 
 
 def main(args=None) -> None:

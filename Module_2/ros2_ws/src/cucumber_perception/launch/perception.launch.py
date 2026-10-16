@@ -49,8 +49,8 @@ def generate_launch_description() -> LaunchDescription:
             description="Output folder (empty => Module_2/output/grading).",
         ),
         DeclareLaunchArgument(
-            "run_depth", default_value="true",
-            description="Run the Week 3 depth back-projection node.",
+            "run_depth", default_value="false",
+            description="Run the Week 3 depth back-projection node (off: fixed-Z grasp).",
         ),
         DeclareLaunchArgument(
             "depth_topic", default_value="/camera/depth/image_raw",
@@ -58,10 +58,6 @@ def generate_launch_description() -> LaunchDescription:
         ),
         DeclareLaunchArgument(
             "camera_info_topic", default_value="/camera/color/camera_info",
-        ),
-        DeclareLaunchArgument(
-            "show_window", default_value="true",
-            description="Show the live cv2 XYZ/distance window.",
         ),
     ]
 
@@ -126,9 +122,6 @@ def generate_launch_description() -> LaunchDescription:
                 "depth_topic": LaunchConfiguration("depth_topic"),
                 "color_topic": LaunchConfiguration("color_topic"),
                 "camera_info_topic": LaunchConfiguration("camera_info_topic"),
-                "show_window": ParameterValue(
-                    LaunchConfiguration("show_window"), value_type=bool
-                ),
             },
         ],
         condition=IfCondition(LaunchConfiguration("run_depth")),

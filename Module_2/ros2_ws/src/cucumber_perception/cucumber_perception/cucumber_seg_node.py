@@ -31,6 +31,7 @@ from std_msgs.msg import Bool
 from cucumber_msgs.msg import CucumberDetection, GradeResult
 
 from cucumber_perception.module1 import ensure_module1_on_path
+from cucumber_perception.readiness import ReadyPublisher
 
 
 def resolve_default_weights() -> str:
@@ -65,6 +66,9 @@ class CucumberSegNode(Node):
         # SORTING so YOLO idles (no detections while the arm moves).
         self.declare_parameter("scan_enable_topic", "/cucumber/scan_enable")
         self.declare_parameter("scan_enabled", True)
+        # Latched readiness (published once the YOLO weights are loaded); the
+        # arm_home coordinator waits for this before moving to the scan pose.
+        self.declare_parameter("ready_topic", "/cucumber/seg_node/ready")
 
         self._color_topic = self.get_parameter("color_topic").value
         self._weights = self.get_parameter("weights").value
@@ -82,6 +86,7 @@ class CucumberSegNode(Node):
         self._paused_until = 0.0
         self._scan_enable_topic = self.get_parameter("scan_enable_topic").value
         self._scan_enabled = bool(self.get_parameter("scan_enabled").value)
+        self._ready_topic = str(self.get_parameter("ready_topic").value)
 
         # Empty weights (e.g. the YAML default) => resolve from Module_1/config.yaml.
         if not self._weights:
@@ -92,6 +97,10 @@ class CucumberSegNode(Node):
                 "No YOLO weights resolved. Set the 'weights' parameter explicitly."
             )
 
+        # Advertise the readiness topic *before* the heavy model load so the
+        # arm's discovery window always sees it; only publish True once loaded.
+        self._ready = ReadyPublisher(self, self._ready_topic)
+
         from ultralytics import YOLO  # lazy: keep non-inference runs light
 
         self._bridge = CvBridge()
@@ -101,6 +110,9 @@ class CucumberSegNode(Node):
             f"Model ready. device='{self._device or 'auto'}' imgsz={self._imgsz} "
             f"conf={self._conf} iou={self._iou} rate={self._rate_hz} Hz"
         )
+
+        # Signal readiness now that the weights are loaded (latched).
+        self._ready.set_ready(True)
 
         self._det_pub = self.create_publisher(
             CucumberDetection, "/cucumber/detections", 10

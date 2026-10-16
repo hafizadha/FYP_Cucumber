@@ -35,6 +35,9 @@
     pause_after_grade_s: 0.0
     # Scan latch: sort_controller publishes false while SORTING (YOLO idles).
     scan_enable_topic: /cucumber/scan_enable
+    # Latched readiness (True once the YOLO weights are loaded); arm_home waits
+    # on this before moving the arm to the scanning pose.
+    ready_topic: /cucumber/seg_node/ready
 
 # Week 2 — temporal-settle gate + ROI analysis + grade (cucumber_analysis_node).
 # Crops the ROI only once the single detection has been still for
@@ -51,8 +54,22 @@
     # Only attach a grasp when the depth point is in this arm frame (a
     # camera-frame fallback must not be sent as pick_xyz).
     grasp_frame: base_link
+
+    # ── fixed-Z-plane grasp (no depth stream required) ────────────────────────
+    # When no fresh depth point is available, derive pick_xyz by intersecting
+    # the pixel ray with the horizontal plane z = pick_z_fixed in target_frame.
+    # Needs camera_info + TF(camera_frame -> target_frame) only.
+    camera_info_topic: /camera/color/camera_info
+    camera_frame: camera_color_optical_frame
+    target_frame: base_link
+    use_fixed_pick_z: true
+    # Tray/grasp height in base_link (metres) — TUNE to your setup.
+    pick_z_fixed: 0.21
+    tf_timeout_s: 0.2
     # Mirror the sort latch so in-flight detections can't grade mid-sort.
     scan_enable_topic: /cucumber/scan_enable
+    # Latched readiness (True once the analysis library is imported).
+    ready_topic: /cucumber/analysis_node/ready
 
     # N consecutive still frames required before freezing the ROI.
     settle_frames: 5
@@ -104,8 +121,8 @@
     depth_scale: 0.001
     min_depth_m: 0.1
     max_depth_m: 3.0
-    # Live cv2 window with the feed + box + XYZ/distance (cocoa-style).
-    # Off by default (heavy on the Orin); opt-in for debugging.
-    show_window: false
-    # Publish the same annotated view on /cucumber/depth/vis_frame for rqt.
+    # Publish the annotated view on /cucumber/depth/vis_frame for rqt/RViz.
     publish_vis: false
+    # Latched readiness (True once intrinsics + a depth frame arrive, i.e. the
+    # camera is streaming); arm_home waits on it before moving to scanning.
+    ready_topic: /cucumber/depth_node/ready

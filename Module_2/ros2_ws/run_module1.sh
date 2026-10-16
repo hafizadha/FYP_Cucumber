@@ -1,149 +1,54 @@
 #!/usr/bin/env bash
-# Module 1 vision bringup: Orbbec camera + cucumber_perception + AgroBot arm.
+# AgroBot vision + arm bringup (camera + perception + cocoabot arm + sort loop).
 #
-# The Orbbec driver lives in a separate workspace. Point ORBBEC_WS at it if it
-# is not already on your environment, e.g.:
-#   ORBBEC_WS=/home/robotic/workspaces/ros2_ws ./run_module1.sh
+# Workspaces sourced:
+#   /opt/ros/humble
+#   ORBBEC_WS   (default /home/robotic/workspaces/ros2_ws)  -> orbbec_camera
+#   HARDWARE_WS (default /home/robotic/workspaces/cocoabot_ws) -> cocoabot_moveit_config,
+#               ros_robot_controller(_msgs)
+#   this workspace (Module_2/ros2_ws) -> cucumber_perception / _control / _bringup
 #
-# The AgroBot arm (MoveIt) lives in Module_2/agrobot_sim_ws. It is sourced
-# automatically (override with AGROBOT_WS=...). If it cannot be found the arm is
-# skipped and vision still runs (pass with_arm:=false to skip it explicitly).
+# Examples:
+#   ./run_module1.sh                          # vision + arm bringup (mock, no servos)
+#   ./run_module1.sh hardware:=true           # drive the real bus servos
+#   ./run_module1.sh with_arm:=false          # vision only
+#   ./run_module1.sh arm_rviz:=true           # open RViz with the arm
 #
-# Real hardware: pass hardware:=true. This also needs ros_robot_controller +
-# ros_robot_controller_msgs; point HARDWARE_WS at that workspace (e.g. the
-# cocoabot workspace) so it is sourced automatically:
-#   HARDWARE_WS=/home/robotic/workspaces/cocoabot_ws ./run_module1.sh hardware:=true
-#
-# Then verify in another terminal:
-#   ./scripts/verify_camera.sh
-#   ros2 run cucumber_perception cucumber_seg_node --ros-args -p color_topic:=/camera/color/image_raw
+# Verify in another terminal (once the camera + perception run):
+#   cd Module_2/ros2_ws && ./scripts/verify_camera.sh
+#   ros2 topic echo /cucumber/grade_result
 
 set -e
 
 WS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-AGROBOT_WS="${AGROBOT_WS:-${WS_DIR}/../agrobot_sim_ws}"
+ORBBEC_WS="${ORBBEC_WS:-/home/robotic/workspaces/ros2_ws}"
+COCOABOT_WS="${HARDWARE_WS:-${COCOABOT_WS:-/home/robotic/workspaces/cocoabot_ws}}"
 
-echo "[run_module1] Killing stale perception/camera processes..."
-# Every node this stack can leave behind — missing entries here leak ~1 GB per
-# rerun (torch/CUDA contexts are large), so the whole set is cleared.
+echo "[run_module1] Killing stale perception/camera/arm processes..."
 for pat in cucumber_seg_node cucumber_analysis_node cucumber_depth_node \
-           sort_controller moveit_smoke \
-           orbbec_camera_node robot_hw arm_home; do
+           sort_controller moveit_smoke orbbec_camera_node \
+           robot_arm_controller ros_robot_controller \
+           move_group robot_state_publisher; do
   pkill -9 -f "${pat}" 2>/dev/null || true
 done
 sleep 1
 
 echo "[run_module1] Sourcing ROS 2 + workspaces..."
 source /opt/ros/humble/setup.bash
-if [[ -n "${ORBBEC_WS:-}" ]]; then
-  if [[ -f "${ORBBEC_WS}/install/setup.bash" ]]; then
-    source "${ORBBEC_WS}/install/setup.bash"
-  elif [[ -f "${ORBBEC_WS}/setup.bash" ]]; then
-    source "${ORBBEC_WS}/setup.bash"
-  fi
-fi
-if [[ -f "${AGROBOT_WS}/install/setup.bash" ]]; then
-  source "${AGROBOT_WS}/install/setup.bash"
+
+if [[ -f "${ORBBEC_WS}/install/setup.bash" ]]; then
+  source "${ORBBEC_WS}/install/setup.bash"
 else
-  echo "[run_module1] WARNING: AgroBot workspace not found at ${AGROBOT_WS}; arm will be skipped."
+  echo "[run_module1] WARNING: Orbbec workspace not found at ${ORBBEC_WS}; camera may not start."
 fi
-if [[ -n "${HARDWARE_WS:-}" ]]; then
-  if [[ -f "${HARDWARE_WS}/install/setup.bash" ]]; then
-    source "${HARDWARE_WS}/install/setup.bash"
-  elif [[ -f "${HARDWARE_WS}/setup.bash" ]]; then
-    source "${HARDWARE_WS}/setup.bash"
-  else
-    echo "[run_module1] WARNING: HARDWARE_WS set but no setup.bash found at ${HARDWARE_WS}."
-  fi
+
+if [[ -f "${COCOABOT_WS}/install/setup.bash" ]]; then
+  source "${COCOABOT_WS}/install/setup.bash"
+else
+  echo "[run_module1] WARNING: cocoabot workspace not found at ${COCOABOT_WS}; arm will be skipped."
 fi
+
 source "${WS_DIR}/install/setup.bash"
 
-# ── Parse launch arguments first (so with_sort can set sensible defaults) ─────
-# with_sort:=true runs cucumber_control/sort_controller, which owns the grade→sort
-# loop and moves the arm. Without it, grading happens but nothing acts on it.
-# The arm's only pose is "scanning" (its startup pose), so no pose override is
-# needed when sorting is enabled.
-WITH_ARM="true"
-WITH_SORT="false"
-ARGS=("$@")
-for a in "$@"; do
-  case "$a" in
-    with_arm:=*)  WITH_ARM="${a#with_arm:=}" ;;
-    with_sort:=*) WITH_SORT="${a#with_sort:=}" ;;
-  esac
-done
-
-if [[ "${WITH_SORT}" == "true" ]]; then
-  echo "[run_module1] SORT ENABLED (sort_controller holds the 'scanning' pose)."
-else
-  echo "[run_module1] Sort DISABLED — pass with_sort:=true to move the arm after a grade."
-fi
-
 echo "[run_module1] Launching cucumber_bringup/module1_only.launch.py..."
-
-# arm_home must outlive the rest of the launch long enough to drive the arm back
-# to rest. If it were launched by ros2 launch, Ctrl+C would tear down move_group
-# and the controllers at the same instant, so the return-to-rest trajectory
-# would hang and the node would be SIGKILLed. Instead we own its lifecycle here:
-# launch the stack without arm_home, run it as a sibling, and on shutdown signal
-# it first, wait for it to finish, and only then stop everything else.
-set -m
-ros2 launch cucumber_bringup module1_only.launch.py "${ARGS[@]}" run_arm_home:=false \
-  </dev/null &
-LAUNCH_PID=$!
-
-# Parse the arm_* launch arguments so the external arm_home gets the same poses.
-ARM_PARAMS=(--ros-args)
-for a in "${ARGS[@]}"; do
-  case "$a" in
-    arm_start_pose:=*)    ARM_PARAMS+=(-p "start_pose:=${a#arm_start_pose:=}") ;;
-    arm_stop_pose:=*)     ARM_PARAMS+=(-p "stop_pose:=${a#arm_stop_pose:=}") ;;
-    arm_start_gripper:=*) ARM_PARAMS+=(-p "start_gripper:=${a#arm_start_gripper:=}") ;;
-    arm_stop_gripper:=*)  ARM_PARAMS+=(-p "stop_gripper:=${a#arm_stop_gripper:=}") ;;
-  esac
-done
-
-ARM_HOME_PID=""
-if [[ "${WITH_ARM}" == "true" ]]; then
-  ARM_HOME_EXE="$(ros2 pkg prefix agrobot_scene 2>/dev/null || true)/lib/agrobot_scene/arm_home"
-  if [[ -x "${ARM_HOME_EXE}" ]]; then
-    "${ARM_HOME_EXE}" "${ARM_PARAMS[@]}" </dev/null &
-    ARM_HOME_PID=$!
-  else
-    echo "[run_module1] WARNING: agrobot_scene/arm_home not found; arm won't home."
-  fi
-fi
-set +m
-
-shutdown() {
-  trap - INT TERM
-  echo "[run_module1] Shutdown requested."
-  # 1) Return the arm to rest first, while move_group + controllers are alive.
-  if [[ -n "${ARM_HOME_PID}" ]] && kill -0 "${ARM_HOME_PID}" 2>/dev/null; then
-    echo "[run_module1] Returning arm to rest before stopping..."
-    kill -INT "${ARM_HOME_PID}" 2>/dev/null || true
-    for _ in $(seq 1 200); do
-      kill -0 "${ARM_HOME_PID}" 2>/dev/null || break
-      sleep 0.1
-    done
-    if kill -0 "${ARM_HOME_PID}" 2>/dev/null; then
-      echo "[run_module1] WARNING: arm_home did not finish; killing anyway."
-      kill -TERM "${ARM_HOME_PID}" 2>/dev/null || true
-    fi
-    wait "${ARM_HOME_PID}" 2>/dev/null || true
-  fi
-  # 2) Now stop everything else.
-  echo "[run_module1] Stopping remaining processes..."
-  kill -INT -- -"${LAUNCH_PID}" 2>/dev/null || kill -INT "${LAUNCH_PID}" 2>/dev/null || true
-  for _ in $(seq 1 100); do
-    kill -0 "${LAUNCH_PID}" 2>/dev/null || break
-    sleep 0.1
-  done
-  kill -KILL -- -"${LAUNCH_PID}" 2>/dev/null || true
-  wait "${LAUNCH_PID}" 2>/dev/null || true
-  exit 0
-}
-
-trap shutdown INT TERM
-wait "${LAUNCH_PID}" || true
-shutdown
+exec ros2 launch cucumber_bringup module1_only.launch.py "$@"

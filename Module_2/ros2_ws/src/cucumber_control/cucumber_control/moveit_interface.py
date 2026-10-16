@@ -61,7 +61,10 @@ BIN_CENTRES = {
 BIN_TOP_Z = TABLE_Z + BIN_H
 
 ARM_JOINTS = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "tcp_joint"]
-GRIPPER_JOINTS = ["right_gripper_joint", "left_gripper_joint"]
+# The gripper is a single actuated servo: left_gripper_joint is a URDF mimic of
+# right_gripper_joint, and cocoabot's gripper_group_controller only owns the
+# right joint. Command the right joint alone (left follows automatically).
+GRIPPER_JOINTS = ["right_gripper_joint"]
 
 # Named joint poses (mirror agrobot.srdf). The flow uses only "scanning" (the
 # arm_home startup pose) and "rest"; there is no "grading" pose anymore.
@@ -74,9 +77,9 @@ ARM_POSES = {
 }
 
 GRIPPER_POSES = {
-    "open": [0.7, 0.7],
-    "partial_open": [0.35, 0.35],
-    "close": [0.0, 0.0],
+    "open": [0.7],
+    "partial_open": [0.35],
+    "close": [0.0],
 }
 
 _MOVEIT_SUCCESS = 1  # moveit_msgs/MoveItErrorCodes.SUCCESS
@@ -98,6 +101,8 @@ class MoveItInterface:
         self._ee_link = ee_link
         self._vel = float(velocity_scaling)
         self._acc = float(accel_scaling)
+        # Hard cap on a single MoveIt result wait (prevents a hung node).
+        self._result_timeout = 60.0
 
         self._move = ActionClient(node, MoveGroup, move_action)
         self._gripper = ActionClient(node, FollowJointTrajectory, gripper_action)
@@ -105,15 +110,18 @@ class MoveItInterface:
 
     # ── lifecycle ─────────────────────────────────────────────────────────────
 
-    def wait_for_servers(self, timeout: float = 30.0) -> bool:
+    def wait_for_servers(
+        self, timeout: float = 120.0, require_gripper: bool = True
+    ) -> bool:
         self._node.get_logger().info("Waiting for MoveIt /move_action ...")
         if not self._move.wait_for_server(timeout_sec=timeout):
             self._node.get_logger().error("MoveIt /move_action unavailable")
             return False
-        self._node.get_logger().info("Waiting for gripper JTC ...")
-        if not self._gripper.wait_for_server(timeout_sec=timeout):
-            self._node.get_logger().error("Gripper JTC unavailable")
-            return False
+        if require_gripper:
+            self._node.get_logger().info("Waiting for gripper JTC ...")
+            if not self._gripper.wait_for_server(timeout_sec=timeout):
+                self._node.get_logger().error("Gripper JTC unavailable")
+                return False
         return True
 
     # ── pose goal (PositionConstraint + OrientationConstraint) ────────────────
@@ -123,10 +131,12 @@ class MoveItInterface:
         pose: PoseStamped,
         pos_tol: float = 0.01,
         ang_tol: float = 0.1,
-        constrain_orientation: bool = True,
+        constrain_orientation: bool = False,
         plan_only: bool = False,
-        attempts: int = 10,
-        plan_time: float = 5.0,
+        attempts: int = 4,
+        plan_time: float = 4.0,
+        pipeline_id: str = "ompl",
+        planner_id: str = "RRTConnectkConfigDefault",
     ) -> bool:
         """Plan + execute the arm group to ``pose`` (frame from ``pose.header``)."""
         p = pose.pose.position
@@ -139,6 +149,8 @@ class MoveItInterface:
         req.group_name = self._arm_group
         req.num_planning_attempts = attempts
         req.allowed_planning_time = plan_time
+        req.pipeline_id = pipeline_id
+        req.planner_id = planner_id
         req.max_velocity_scaling_factor = self._vel
         req.max_acceleration_scaling_factor = self._acc
         req.goal_constraints.append(
@@ -150,9 +162,11 @@ class MoveItInterface:
         self,
         names: list,
         values: list,
-        tolerance: float = 0.01,
+        tolerance: float = 0.02,
         group: str | None = None,
         plan_only: bool = False,
+        attempts: int = 4,
+        plan_time: float = 4.0,
     ) -> bool:
         """Plan + execute a named joint configuration (scanning/rest/...)."""
         from moveit_msgs.msg import JointConstraint
@@ -162,8 +176,8 @@ class MoveItInterface:
         )
         req = MotionPlanRequest()
         req.group_name = group or self._arm_group
-        req.num_planning_attempts = 10
-        req.allowed_planning_time = 5.0
+        req.num_planning_attempts = attempts
+        req.allowed_planning_time = plan_time
         req.max_velocity_scaling_factor = self._vel
         req.max_acceleration_scaling_factor = self._acc
         constraints = Constraints()
@@ -182,6 +196,84 @@ class MoveItInterface:
         return self.plan_to_joints(
             ARM_JOINTS, ARM_POSES[name], group=self._arm_group, plan_only=plan_only
         )
+
+    # ── plan-only IK (direct-drive mode) ──────────────────────────────────────
+
+    def plan_pose_trajectory(
+        self,
+        pose: PoseStamped,
+        pos_tol: float = 0.01,
+        ang_tol: float = 0.1,
+        constrain_orientation: bool = False,
+        attempts: int = 4,
+        plan_time: float = 4.0,
+    ) -> list[dict[str, float]] | None:
+        """Plan (no execution) to ``pose`` and return the planned joint waypoints.
+
+        Used by the direct-drive path: MoveIt still does the IK + collision
+        planning (so the collision-free path is preserved), but *we* execute on
+        the servos instead of ros2_control. Returns a list of
+        ``{joint_name: position}`` waypoints (one per trajectory point), or
+        ``None`` if no plan was found.
+        """
+        p = pose.pose.position
+        self._node.get_logger().info(
+            f"[plan] -> ({p.x:.3f}, {p.y:.3f}, {p.z:.3f}) "
+            f"in {pose.header.frame_id or FRAME_ID}"
+        )
+        req = MotionPlanRequest()
+        req.group_name = self._arm_group
+        req.num_planning_attempts = attempts
+        req.allowed_planning_time = plan_time
+        req.max_velocity_scaling_factor = self._vel
+        req.max_acceleration_scaling_factor = self._acc
+        req.goal_constraints.append(
+            self._pose_constraints(pose, pos_tol, ang_tol, constrain_orientation)
+        )
+        result = self._plan(req)
+        if result is None:
+            return None
+        jt = result.planned_trajectory.joint_trajectory
+        if not jt.points:
+            self._node.get_logger().error("[plan] empty trajectory")
+            return None
+        names = list(jt.joint_names)
+        return [
+            {n: float(pos) for n, pos in zip(names, pt.positions)}
+            for pt in jt.points
+        ]
+
+    def _plan(self, req: MotionPlanRequest):
+        """Send a plan-only MotionPlanRequest; return the MoveGroup result."""
+        goal = MoveGroup.Goal()
+        goal.request = req
+        opts = PlanningOptions()
+        opts.plan_only = True
+        opts.replan = True
+        opts.replan_attempts = 3
+        goal.planning_options = opts
+
+        send_future = self._move.send_goal_async(goal)
+        rclpy.spin_until_future_complete(self._node, send_future, timeout_sec=30.0)
+        handle = send_future.result()
+        if handle is None or not handle.accepted:
+            self._node.get_logger().error("MoveIt goal rejected")
+            return None
+        result_future = handle.get_result_async()
+        rclpy.spin_until_future_complete(
+            self._node, result_future, timeout_sec=self._result_timeout
+        )
+        if not result_future.done():
+            handle.cancel_goal_async()
+            self._node.get_logger().error("MoveIt plan timed out")
+            return None
+        result = result_future.result().result
+        if result.error_code.val != _MOVEIT_SUCCESS:
+            self._node.get_logger().warn(
+                f"  -> no plan ({result.error_code.val})"
+            )
+            return None
+        return result
 
     # ── constraints ───────────────────────────────────────────────────────────
 
@@ -313,13 +405,15 @@ class MoveItInterface:
         goal.planning_options = opts
 
         send_future = self._move.send_goal_async(goal)
-        rclpy.spin_until_future_complete(self._node, send_future)
+        rclpy.spin_until_future_complete(self._node, send_future, timeout_sec=30.0)
         handle = send_future.result()
         if handle is None or not handle.accepted:
             self._node.get_logger().error("MoveIt goal rejected")
             return False
         result_future = handle.get_result_async()
-        rclpy.spin_until_future_complete(self._node, result_future)
+        rclpy.spin_until_future_complete(
+            self._node, result_future, timeout_sec=self._result_timeout
+        )
         if not result_future.done():
             handle.cancel_goal_async()
             self._node.get_logger().error("MoveIt result timed out")

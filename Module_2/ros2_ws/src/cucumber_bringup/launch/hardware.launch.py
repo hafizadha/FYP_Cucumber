@@ -1,31 +1,28 @@
 #!/usr/bin/env python3
-"""Real AgroBot hardware bringup: servo board + joint-state -> servo bridge.
+"""Real AgroBot hardware bringup (cocoabot stack, consumed read-only).
 
-The MoveIt stack stays on mock hardware (as in the cocoabot reference), so its
-commanded trajectories appear on ``/joint_states``; ``robot_hw`` mirrors those
-angles onto the physical bus servos via ``ros_robot_controller``.
+Starts:
+  * ``ros_robot_controller``  — STM32 serial driver (``/dev/stm32`` @ 1 Mbaud)
+  * ``robot_arm_controller``  — ``/joint_states`` -> ``SetBusServoState`` bridge
 
-Chain:
-    MoveIt -> ... -> /joint_states -> robot_hw
-           -> /ros_robot_controller/bus_servo/set_state
+Together with the cocoabot MoveIt stack (started by ``module1_only.launch.py``)
+the physical path is::
+
+    MoveIt -> arm_group_controller (mock) -> /joint_states
+           -> robot_arm_controller -> /ros_robot_controller/bus_servo/set_state
            -> ros_robot_controller (serial) -> bus servos
 
-Requires the ``ros_robot_controller`` + ``ros_robot_controller_msgs`` packages
-(and ``agrobot_scene``) to be sourced. If the controller is missing, it is
-skipped with a warning and the bridge still starts.
+Requires the ``cocoabot_ws`` workspace sourced (provides ``ros_robot_controller``
+and ``ros_robot_controller_msgs``). If it is missing, the nodes are skipped with
+a warning.
 """
 from __future__ import annotations
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, LogInfo
-from launch.launch_description_sources import (
-    AnyLaunchDescriptionSource,
-    PythonLaunchDescriptionSource,
-)
-from launch.substitutions import LaunchConfiguration
+from launch.launch_description_sources import AnyLaunchDescriptionSource
 from launch_ros.actions import Node
-from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description() -> LaunchDescription:
@@ -38,47 +35,34 @@ def generate_launch_description() -> LaunchDescription:
 
     actions = list(args)
 
-    # ── low-level servo board driver (external package) ───────────────────────
     try:
         controller_share = get_package_share_directory("ros_robot_controller")
-        actions.append(
-            IncludeLaunchDescription(
-                AnyLaunchDescriptionSource(
-                    controller_share + "/launch/ros_robot_controller.launch.xml"
-                )
-            )
-        )
     except Exception:  # noqa: BLE001
         actions.append(
             LogInfo(
                 msg="[hardware] ros_robot_controller not found; source the "
-                "controller workspace (e.g. cocoabot_ws/install/setup.bash)."
+                "cocoabot workspace (HARDWARE_WS=/home/robotic/workspaces/cocoabot_ws)."
             )
         )
+        return LaunchDescription(actions)
 
-    # ── joint-state -> bus-servo bridge (agrobot_scene) ───────────────────────
-    bridge = None
-    try:
-        get_package_share_directory("agrobot_scene")
-        bridge = Node(
-            package="agrobot_scene",
-            executable="robot_hw",
-            name="robot_hw",
+    # STM32 serial driver.
+    actions.append(
+        IncludeLaunchDescription(
+            AnyLaunchDescriptionSource(
+                controller_share + "/launch/ros_robot_controller.launch.xml"
+            )
+        )
+    )
+
+    # joint_states -> bus-servo bridge (cocoabot's proven mapper).
+    actions.append(
+        Node(
+            package="ros_robot_controller",
+            executable="robot_arm_controller",
+            name="robot_arm_controller",
             output="screen",
-            parameters=[{
-                "duration": ParameterValue(
-                    LaunchConfiguration("robot_hw_duration"), value_type=float
-                ),
-            }],
         )
-    except Exception:  # noqa: BLE001
-        actions.append(
-            LogInfo(
-                msg="[hardware] agrobot_scene not found; source agrobot_sim_ws."
-            )
-        )
-
-    if bridge is not None:
-        actions.append(bridge)
+    )
 
     return LaunchDescription(actions)
