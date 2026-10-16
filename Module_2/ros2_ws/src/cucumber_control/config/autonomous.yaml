@@ -1,0 +1,51 @@
+# autonomous_controller — scanning -> IK-grasp -> sort (viva demo).
+#
+# AUTONOMOUS version of demo_controller: the pick is COMPUTED with a simple
+# numeric IK (arm_ik.py) from the cucumber's 3D position (GradeResult.pick_xyz),
+# instead of being hardcoded. The arm holds the `scanning` pose (camera pointing
+# down at the tray), grasps the detected cucumber, then drops to the grade bin —
+# all via direct FollowJointTrajectory (no MoveIt / collision).
+#
+# Arm poses are 6 values in radians: [joint_1, joint_2, joint_3, joint_4,
+# joint_5, tcp_joint]. Joint limits (final_arm.urdf):
+#   joint_1 [-1.57, 1.57], joint_2 [0, 3.142], joint_3 [-3.142, 0],
+#   joint_4 [-1.57, 1.57], joint_5 [-1.57, 1.57], tcp_joint [-1.57, 1.57].
+/autonomous_controller:
+  ros__parameters:
+    # ---- hardcoded arm poses (radians) ----
+    # scanning: camera points down at the tray (same as arm_home/sort_controller).
+    scanning_pose: [0.0, 1.0821, -1.2043, -1.1345, 0.0, 0.0]
+    sort_to_bin_a: [0.7330, 1.6232, -1.1694, 0.1920, -0.3491, -0.0698]
+    sort_to_bin_b: [0.4712, 2.3736, -2.2166, -0.3316, -0.3142, -0.1571]
+    sort_to_bin_c: [-0.5000, 1.6232, -1.1694, 0.1920, 0.3491, 0.0698]
+
+    # ---- gripper (right_gripper_joint, 0.0 closed .. 0.7 open) ----
+    gripper_open: 0.7
+    gripper_close: 0.0
+
+    # ---- motion ----
+    arm_move_duration_s: 2.0
+    gripper_move_duration_s: 1.5
+
+    # ---- IK grasp ----
+    # Height above pick_xyz to approach from before grasping (m).
+    approach_offset_z: 0.06
+    # Fixed wrist joints for the IK (gripper roll / yaw). Tune to orient the
+    # gripper for a cucumber held in front.
+    ik_fixed_joint_5: 0.0
+    ik_fixed_joint_6: 0.0
+
+    # ---- safety / loop ----
+    confidence_floor: 0.5
+
+    # ---- topics / gates ----
+    grade_topic: /cucumber/grade_result
+    scan_enable_topic: /cucumber/scan_enable
+    ready_topic: /cucumber/system_ready
+    wait_for_ready: true
+    ready_timeout_s: 300.0
+    ready_grace_s: 10.0
+
+    # JTC action servers (ros2_control controllers, no move_group needed).
+    arm_controller_action: /arm_group_controller/follow_joint_trajectory
+    gripper_controller_action: /gripper_group_controller/follow_joint_trajectory

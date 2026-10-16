@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Run the simplified cucumber demo (all joints hardcoded, no MoveIt IK/collision).
+#
+#   ./run_demo.sh
+#   ORBBEC_WS=/path/to/orbbec ./run_demo.sh
+#   COCOABOT_WS=/path/to/cocoabot_ws ./run_demo.sh
+#   ./run_demo.sh conf:=0.6 confidence_floor:=0.5
+#
+# Sources the Orbbec camera workspace, the cocoabot arm workspace, and this
+# workspace, then launches cucumber_bringup/demo.launch.py. Any launch argument
+# can be appended (with_arm:=false, conf:=..., etc.).
+
+set -e
+
+WS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+if [[ -z "${COCOABOT_WS:-}" ]]; then
+  for candidate in \
+      "${WS_DIR}/../../../CocoaBot/cocoabot_ws" \
+      "/home/robotic/workspaces/cocoabot_ws"; do
+    if [[ -f "${candidate}/install/setup.bash" ]]; then
+      COCOABOT_WS="${candidate}"
+      break
+    fi
+  done
+fi
+
+echo "[run_demo] Killing stale demo/arm/camera processes..."
+for pat in demo_controller sort_controller arm_home \
+           cucumber_seg_node cucumber_analysis_node cucumber_depth_node \
+           orbbec_camera_node robot_arm_controller ros_robot_controller move_group; do
+  pkill -9 -f "${pat}" 2>/dev/null || true
+done
+sleep 1
+
+echo "[run_demo] Sourcing ROS 2 + workspaces..."
+source /opt/ros/humble/setup.bash
+if [[ -n "${ORBBEC_WS:-}" ]] && [[ -f "${ORBBEC_WS}/install/setup.bash" ]]; then
+  source "${ORBBEC_WS}/install/setup.bash"
+fi
+if [[ -n "${COCOABOT_WS:-}" ]] && [[ -f "${COCOABOT_WS}/install/setup.bash" ]]; then
+  source "${COCOABOT_WS}/install/setup.bash"
+else
+  echo "[run_demo] WARNING: cocoabot_ws not found; arm will be skipped."
+fi
+source "${WS_DIR}/install/setup.bash"
+
+echo "[run_demo] Launching cucumber_bringup/demo.launch.py..."
+ros2 launch cucumber_bringup demo.launch.py "$@"
