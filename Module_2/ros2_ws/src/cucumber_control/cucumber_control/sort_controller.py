@@ -26,6 +26,7 @@ import time
 import rclpy
 from geometry_msgs.msg import PoseStamped
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.signals import SignalHandlerOptions
 from std_msgs.msg import Bool
 
@@ -80,6 +81,11 @@ class SortController(Node):
         # Topics.
         self.declare_parameter("grade_topic", "/cucumber/grade_result")
         self.declare_parameter("scan_enable_topic", "/cucumber/scan_enable")
+        # Startup gate: wait until the whole stack is up before INIT.
+        self.declare_parameter("ready_topic", "/cucumber/system_ready")
+        self.declare_parameter("wait_for_ready", True)
+        self.declare_parameter("ready_timeout_s", 300.0)
+        self.declare_parameter("ready_grace_s", 10.0)
 
         # Gripper presets. Open is a named state; the grasp closure is an
         # explicit finger angle (0.0 fully closed .. 0.7 fully open) so it can
@@ -105,6 +111,10 @@ class SortController(Node):
         self._wait_timeout = float(self.get_parameter("wait_grade_timeout_s").value)
         self._grade_topic = str(self.get_parameter("grade_topic").value)
         self._scan_enable_topic = str(self.get_parameter("scan_enable_topic").value)
+        self._ready_topic = str(self.get_parameter("ready_topic").value)
+        self._wait_for_ready = bool(self.get_parameter("wait_for_ready").value)
+        self._ready_timeout = float(self.get_parameter("ready_timeout_s").value)
+        self._ready_grace = float(self.get_parameter("ready_grace_s").value)
         self._gripper_open = str(self.get_parameter("gripper_open").value)
         self._gripper_close_rad = float(
             self.get_parameter("gripper_close_rad").value
@@ -126,6 +136,67 @@ class SortController(Node):
         )
         self._state = INIT
         self._stop = threading.Event()
+
+        # Latched startup gate (system_ready).
+        self._ready = False
+        self._ready_sub = self.create_subscription(
+            Bool, self._ready_topic, self._on_ready, self._ready_qos()
+        )
+
+    @staticmethod
+    def _ready_qos() -> QoSProfile:
+        return QoSProfile(
+            depth=1,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL,
+            reliability=ReliabilityPolicy.RELIABLE,
+        )
+
+    def _on_ready(self, msg: Bool) -> None:
+        if msg.data:
+            self._ready = True
+
+    def _wait_ready(self) -> bool:
+        """Block until /cucumber/system_ready flips true (or timeout/stop)."""
+        if not self._wait_for_ready:
+            return True
+        self.get_logger().info(
+            f"Waiting for the stack to be READY on '{self._ready_topic}' ..."
+        )
+        deadline = time.monotonic() + self._ready_timeout
+        last = 0.0
+        no_pub_since = None
+        while rclpy.ok() and not self._stop.is_set():
+            rclpy.spin_once(self, timeout_sec=0.1)
+            now = time.monotonic()
+            if self._ready:
+                self.get_logger().info("System READY; starting the sort FSM.")
+                return True
+            # Standalone fallback: no coordinator -> don't block forever; the
+            # subsequent wait_for_servers() will gate on MoveIt directly.
+            if self.count_publishers(self._ready_topic) == 0:
+                if no_pub_since is None:
+                    no_pub_since = now
+                elif now - no_pub_since >= self._ready_grace:
+                    self.get_logger().warn(
+                        f"no publisher on '{self._ready_topic}'; proceeding "
+                        "ungated (waiting for MoveIt directly)."
+                    )
+                    return True
+            else:
+                no_pub_since = None
+            if now - last >= 10.0:
+                last = now
+                self.get_logger().info(
+                    f"still waiting for system_ready "
+                    f"({now - (deadline - self._ready_timeout):.0f}s) ..."
+                )
+            if now >= deadline:
+                self.get_logger().error(
+                    f"system_ready not received within "
+                    f"{self._ready_timeout:.0f}s."
+                )
+                return False
+        return False
 
     # ── inputs ────────────────────────────────────────────────────────────────
 
@@ -182,6 +253,9 @@ class SortController(Node):
     # ── FSM ───────────────────────────────────────────────────────────────────
 
     def run(self) -> None:
+        if not self._wait_ready():
+            self.get_logger().error("System not ready; sort_controller idle.")
+            return
         if not self._iface.wait_for_servers():
             self.get_logger().error("Servers unavailable; sort_controller idle.")
             return

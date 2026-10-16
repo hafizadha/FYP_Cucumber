@@ -87,14 +87,18 @@ class MoveItInterface:
 
     # ── lifecycle ─────────────────────────────────────────────────────────────
 
-    def wait_for_servers(self, timeout: float = 30.0) -> bool:
+    def wait_for_servers(self, timeout: float = 120.0) -> bool:
         self._node.get_logger().info("Waiting for MoveIt /move_action ...")
         if not self._move.wait_for_server(timeout_sec=timeout):
-            self._node.get_logger().error("MoveIt /move_action unavailable")
+            self._node.get_logger().error(
+                f"MoveIt /move_action unavailable after {timeout:.0f}s"
+            )
             return False
         self._node.get_logger().info("Waiting for gripper JTC ...")
         if not self._gripper.wait_for_server(timeout_sec=timeout):
-            self._node.get_logger().error("Gripper JTC unavailable")
+            self._node.get_logger().error(
+                f"Gripper JTC unavailable after {timeout:.0f}s"
+            )
             return False
         return True
 

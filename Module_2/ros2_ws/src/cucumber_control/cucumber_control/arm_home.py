@@ -25,13 +25,20 @@ from __future__ import annotations
 import math
 import signal
 import threading
+import time
 
 import builtin_interfaces.msg
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.node import Node
+from rclpy.qos import (
+    DurabilityPolicy,
+    QoSProfile,
+    ReliabilityPolicy,
+)
 from rclpy.signals import SignalHandlerOptions
 
+from std_msgs.msg import Bool
 from control_msgs.action import FollowJointTrajectory
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
@@ -81,6 +88,11 @@ class ArmHome(Node):
         self.declare_parameter("accel_scaling", 0.3)
         self.declare_parameter("stop_duration", 2.0)
         self.declare_parameter("gripper_duration", 1.5)
+        # Startup gate: block until the whole stack is up before moving.
+        self.declare_parameter("ready_topic", "/cucumber/system_ready")
+        self.declare_parameter("wait_for_ready", True)
+        self.declare_parameter("ready_timeout_s", 300.0)
+        self.declare_parameter("ready_grace_s", 10.0)
 
         self._start_pose = str(self.get_parameter("start_pose").value)
         self._stop_pose = str(self.get_parameter("stop_pose").value)
@@ -90,6 +102,10 @@ class ArmHome(Node):
         self._acc = float(self.get_parameter("accel_scaling").value)
         self._stop_dur = float(self.get_parameter("stop_duration").value)
         self._grip_dur = float(self.get_parameter("gripper_duration").value)
+        self._ready_topic = str(self.get_parameter("ready_topic").value)
+        self._wait_for_ready = bool(self.get_parameter("wait_for_ready").value)
+        self._ready_timeout = float(self.get_parameter("ready_timeout_s").value)
+        self._ready_grace = float(self.get_parameter("ready_grace_s").value)
 
         self._move = ActionClient(self, MoveGroup, "/move_action")
         self._arm_jtc = ActionClient(self, FollowJointTrajectory, ARM_CONTROLLER_ACTION)
@@ -98,8 +114,70 @@ class ArmHome(Node):
         )
         self._at_start = False
 
+        # Startup readiness gate: set by system_ready (latched 'true').
+        self._stop = threading.Event()
+        self._ready = False
+        self._ready_sub = self.create_subscription(
+            Bool, self._ready_topic, self._on_ready, self._latched_qos()
+        )
+
+    @staticmethod
+    def _latched_qos() -> QoSProfile:
+        return QoSProfile(
+            depth=1,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL,
+            reliability=ReliabilityPolicy.RELIABLE,
+        )
+
+    def _on_ready(self, msg: Bool) -> None:
+        if msg.data:
+            self._ready = True
+
+    def wait_for_ready(self) -> bool:
+        """Block until /cucumber/system_ready flips true (or timeout/stop)."""
+        if not self._wait_for_ready:
+            return True
+        self.get_logger().info(
+            f"Waiting for the stack to be READY on '{self._ready_topic}' ..."
+        )
+        deadline = time.monotonic() + self._ready_timeout
+        last = 0.0
+        no_pub_since = None
+        while rclpy.ok() and not self._stop.is_set():
+            rclpy.spin_once(self, timeout_sec=0.2)
+            now = time.monotonic()
+            if self._ready:
+                self.get_logger().info("System READY; homing the arm.")
+                return True
+            # Standalone fallback: no coordinator is running at all -> don't
+            # block forever; let move_via_moveit wait for /move_action instead.
+            if self.count_publishers(self._ready_topic) == 0:
+                if no_pub_since is None:
+                    no_pub_since = now
+                elif now - no_pub_since >= self._ready_grace:
+                    self.get_logger().warn(
+                        f"no publisher on '{self._ready_topic}'; proceeding "
+                        "ungated (waiting for MoveIt directly)."
+                    )
+                    return True
+            else:
+                no_pub_since = None
+            if now - last >= 10.0:
+                last = now
+                self.get_logger().info(
+                    f"still waiting for system_ready "
+                    f"({now - (deadline - self._ready_timeout):.0f}s) ..."
+                )
+            if now >= deadline:
+                self.get_logger().error(
+                    f"system_ready not received within "
+                    f"{self._ready_timeout:.0f}s; not moving."
+                )
+                return False
+        return False
+
     # ── startup: MoveIt plan + execute ────────────────────────────────────────
-    def move_via_moveit(self, pose: str, timeout: float = 90.0) -> bool:
+    def move_via_moveit(self, pose: str, timeout: float = 120.0) -> bool:
         values = POSES[pose]
         if not self._move.wait_for_server(timeout_sec=timeout):
             self.get_logger().error("MoveIt /move_action unavailable")
@@ -229,11 +307,13 @@ def main() -> None:
     # Install our own signal handler so shutdown can move the arm before exiting.
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = ArmHome()
-    stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(sig, lambda *_: stop.set())
+        signal.signal(sig, lambda *_: node._stop.set())
 
-    if node._start_pose in POSES:
+    ready = node.wait_for_ready()
+    if not ready:
+        node.get_logger().error("startup: aborted (system not ready).")
+    elif node._start_pose in POSES:
         node.get_logger().info(f"startup: moving to '{node._start_pose}'")
         node._at_start = node.move_via_moveit(node._start_pose)
         if node._at_start:
@@ -244,7 +324,7 @@ def main() -> None:
     else:
         node.get_logger().error(f"unknown start_pose '{node._start_pose}'")
 
-    while rclpy.ok() and not stop.is_set():
+    while rclpy.ok() and not node._stop.is_set():
         rclpy.spin_once(node, timeout_sec=0.1)
 
     if node._at_start and node._stop_pose in POSES:

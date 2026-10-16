@@ -85,6 +85,7 @@ else
   echo "[run_module1] Sort DISABLED — pass with_sort:=true to move the arm after a grade."
 fi
 
+echo "[run_module1] Motion is gated on /cucumber/system_ready (MoveIt + controllers + camera + perception)."
 echo "[run_module1] Launching cucumber_bringup/module1_only.launch.py..."
 
 # arm_home must outlive the rest of the launch long enough to drive the arm back

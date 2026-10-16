@@ -108,8 +108,9 @@ stability gate, freezes the ROI and publishes the grade. Disable it with
 | `settle_eps_centroid_px` | `5.0` | max centroid move (px) to count as still |
 | `settle_eps_area_frac` | `0.05` | max mask-area change (fraction) to count as still |
 | `settle_timeout_s` | `3.0` | settle anyway after this long (fallback) |
-| `detection_lost_s` | `0.3` | gap (s) that resets the settle counter |
+| `detection_lost_s` | `0.8` | gap (s) that resets the settle counter (must exceed the YOLO period) |
 | `rearm_gap_s` | `1.0` | absence (s) after a grade before re-arming |
+| `warm_up` | `true` | prime skan/Numba JIT + colour + defect model in a background thread so the first grade is fast |
 | `load_defect_model` | `true` | load Module 1's rot/scar model |
 
 ---

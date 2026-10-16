@@ -28,6 +28,7 @@ sort_controller scan latch until it exists).
 from __future__ import annotations
 
 import math
+import threading
 import time
 from pathlib import Path
 
@@ -75,9 +76,18 @@ class CucumberAnalysisNode(Node):
         self.declare_parameter("settle_eps_centroid_px", 5.0)
         self.declare_parameter("settle_eps_area_frac", 0.05)
         self.declare_parameter("settle_timeout_s", 3.0)
-        self.declare_parameter("detection_lost_s", 0.3)
+        # A single missed frame must NOT reset the settle counter: the seg node
+        # only publishes when it detects something, and YOLO inference on the
+        # Orin runs well below its 10 Hz target (~0.3-0.5 s between detections),
+        # so a too-tight threshold here means the counter resets forever and no
+        # grade is ever produced. Keep this safely above the inference period.
+        self.declare_parameter("detection_lost_s", 0.8)
         self.declare_parameter("rearm_gap_s", 1.0)
         self.declare_parameter("load_defect_model", True)
+        # Warm the heavy analysis up in a background thread at startup (Numba/
+        # skan JIT ~13 s on first call, plus the defect model). Without this the
+        # first grade blocks the executor for tens of seconds.
+        self.declare_parameter("warm_up", True)
         # Free the defect model (and its torch/CUDA memory) after this many
         # seconds without a grade. 0.0 = keep it resident.
         self.declare_parameter("defect_model_idle_unload_s", 30.0)
@@ -97,6 +107,7 @@ class CucumberAnalysisNode(Node):
         self._detection_lost_s = float(self.get_parameter("detection_lost_s").value)
         self._rearm_gap_s = float(self.get_parameter("rearm_gap_s").value)
         load_defect_model = bool(self.get_parameter("load_defect_model").value)
+        self._warm_up_enabled = bool(self.get_parameter("warm_up").value)
         self._defect_model_idle_unload_s = float(
             self.get_parameter("defect_model_idle_unload_s").value
         )
@@ -164,6 +175,7 @@ class CucumberAnalysisNode(Node):
         self._defect_model = None
         self._defect_model_loader = None
         self._defect_model_last_used = 0.0
+        self._defect_lock = threading.Lock()
         if load_defect_model:
             self.get_logger().info(
                 "Defect stack will import + load lazily on the first grade."
@@ -220,6 +232,33 @@ class CucumberAnalysisNode(Node):
                 f"Saving grade-analysis images to: {self._output_dir}"
             )
 
+        # Warm the heavy analysis in the background so the first real grade is
+        # not stalled by Numba/skan JIT (or the defect model) inside the callback.
+        if self._warm_up_enabled:
+            threading.Thread(target=self._warm_up, daemon=True).start()
+
+    # ── warm-up ───────────────────────────────────────────────────────────────
+    def _warm_up(self) -> None:
+        """Prime the analysis stack off the executor thread (best effort)."""
+        try:
+            self.get_logger().info("Warming up the analysis stack (background)...")
+            m = np.zeros((64, 64), dtype=bool)
+            m[16:48, 26:38] = True
+            bgr = np.zeros((64, 64, 3), np.uint8)
+            bgr[:] = (60, 180, 60)
+            bgra = np.dstack([bgr, (m.astype(np.uint8) * 255)])
+            if self._analyze_mask is not None:
+                self._analyze_mask(m, roi_bgr=bgr)
+            if self._grade_cucumber is not None:
+                self._grade_cucumber(np.ascontiguousarray(bgra))
+            if self._load_defect_model:
+                self._ensure_defect_model()
+            self.get_logger().info(
+                "Analysis warm-up complete; the first grade will be fast."
+            )
+        except Exception as exc:  # noqa: BLE001
+            self.get_logger().warn(f"Analysis warm-up skipped: {exc}")
+
     # ── detection stream ──────────────────────────────────────────────────────
 
     def _on_detection(self, msg: CucumberDetection) -> None:
@@ -232,11 +271,18 @@ class CucumberAnalysisNode(Node):
         parsed = self._parse(msg)
         if parsed is None:
             # Empty / malformed detection resets the settle counter.
+            self.get_logger().debug("Detection unparsable; settle counter reset.")
             self._gate.reset()
             return
 
         centroid, area, roi = parsed
-        if not self._gate.update(centroid, area, now):
+        settled = self._gate.update(centroid, area, now)
+        self.get_logger().debug(
+            f"det area={area} centroid=({centroid[0]:.1f},{centroid[1]:.1f}) "
+            f"roi={'yes' if roi is not None else 'no'} "
+            f"settle={self._gate.count}/{self._gate.required_frames} settled={settled}"
+        )
+        if not settled:
             return
 
         self._run_analysis(msg, roi)
@@ -303,54 +349,75 @@ class CucumberAnalysisNode(Node):
     # ── defect model lifecycle ────────────────────────────────────────────────
 
     def _ensure_defect_model(self):
-        """Import + load the defect model on first use; return it (or None)."""
+        """Return the loaded defect model, loading it if free (never blocks).
+
+        The (heavy) load is done by the startup warm-up thread. If it is still
+        in progress the callback gets ``None`` and simply reports defects as
+        UNKNOWN for this grade instead of blocking the executor.
+        """
         if self._defect_model is not None:
             return self._defect_model
         if not self._load_defect_model:
             return None
-
-        if self._analyze_defects is None:
-            # Deferred import: pulling defect_analysis in also imports torch.
-            self._analyze_defects = self._import_attr(
-                "defect_analysis", "analyze_defects"
-            )
-            if self._analyze_defects is None:
-                self._load_defect_model = False
-                return None
-            self._defect_model_loader = self._import_attr(
-                "defect_analysis", "get_defect_model"
-            )
-
-        if self._defect_model_loader is None:
-            return None
+        if not self._defect_lock.acquire(blocking=False):
+            return None  # background warm-up is loading it
         try:
-            self._defect_model = self._defect_model_loader()
-            self.get_logger().info("Defect segmentation model loaded.")
-        except Exception as exc:  # noqa: BLE001
-            self.get_logger().warn(
-                f"Defect model unavailable ({exc}); defects set UNKNOWN."
-            )
-            self._load_defect_model = False
-        return self._defect_model
+            if self._defect_model is not None:
+                return self._defect_model
+            if self._analyze_defects is None:
+                # Deferred import: pulling defect_analysis in also imports torch.
+                self._analyze_defects = self._import_attr(
+                    "defect_analysis", "analyze_defects"
+                )
+                if self._analyze_defects is None:
+                    self._load_defect_model = False
+                    return None
+                self._defect_model_loader = self._import_attr(
+                    "defect_analysis", "get_defect_model"
+                )
+            if self._defect_model_loader is None:
+                return None
+            try:
+                self._defect_model = self._defect_model_loader()
+                self._defect_model_last_used = time.monotonic()
+                self.get_logger().info("Defect segmentation model loaded.")
+            except Exception as exc:  # noqa: BLE001
+                self.get_logger().warn(
+                    f"Defect model unavailable ({exc}); defects set UNKNOWN."
+                )
+                self._load_defect_model = False
+            return self._defect_model
+        finally:
+            self._defect_lock.release()
 
     def _maybe_unload_defect_model(self, now: float) -> None:
-        if (
-            self._defect_model is not None
-            and self._defect_model_idle_unload_s > 0.0
-            and (now - self._defect_model_last_used) > self._defect_model_idle_unload_s
-        ):
-            self._defect_model = None
-            try:
-                import torch
+        if not self._defect_lock.acquire(blocking=False):
+            return  # busy (warm-up / first grade)
+        unloaded = False
+        try:
+            if (
+                self._defect_model is not None
+                and self._defect_model_idle_unload_s > 0.0
+                and (now - self._defect_model_last_used)
+                > self._defect_model_idle_unload_s
+            ):
+                self._defect_model = None
+                unloaded = True
+        finally:
+            self._defect_lock.release()
+        if not unloaded:
+            return
+        try:
+            import torch
 
-                if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
-            except Exception:  # noqa: BLE001
-                pass
-            self.get_logger().info(
-                "Defect model unloaded after idle "
-                f"({self._defect_model_idle_unload_s:.0f}s); memory freed."
-            )
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:  # noqa: BLE001
+            pass
+        self.get_logger().info(
+            "Defect model unloaded after idle "
+            f"({self._defect_model_idle_unload_s:.0f}s); memory freed."
+        )
 
     # ── helpers ───────────────────────────────────────────────────────────────
 

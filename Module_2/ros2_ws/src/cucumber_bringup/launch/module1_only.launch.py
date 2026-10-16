@@ -25,7 +25,6 @@ from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
     IncludeLaunchDescription,
-    TimerAction,
 )
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -189,8 +188,8 @@ def generate_launch_description() -> LaunchDescription:
                 LaunchConfiguration("run_arm_home"), "' == 'true'",
             ])),
         )
-        # Give move_group a head start; the node also waits for /move_action.
-        actions += [arm_demo, TimerAction(period=8.0, actions=[arm_home])]
+        # arm_home self-gates on /cucumber/system_ready before moving.
+        actions += [arm_demo, arm_home]
 
     # ── real hardware bridge (optional) ──────────────────────────────────────
     hardware = IncludeLaunchDescription(
@@ -244,7 +243,36 @@ def generate_launch_description() -> LaunchDescription:
             ],
             condition=IfCondition(LaunchConfiguration("with_sort")),
         )
-        # Give move_group + camera a head start before the FSM homes to scanning.
-        actions.append(TimerAction(period=10.0, actions=[sort_controller]))
+        # sort_controller self-gates on /cucumber/system_ready before INIT.
+        actions.append(sort_controller)
+
+    # ── startup readiness gate (system_ready) ─────────────────────────────────
+    # No motion happens (arm_home, sort_controller, servo bridge) until every
+    # required subsystem is up and this node publishes a latched 'true'.
+    if control_available:
+        require_arm = ParameterValue(
+            PythonExpression([
+                "'", LaunchConfiguration("with_arm"), "' == 'true' and '",
+                "true" if arm_available else "false", "' == 'true'",
+            ]),
+            value_type=bool,
+        )
+        system_ready = Node(
+            package="cucumber_control",
+            executable="system_ready",
+            name="system_ready",
+            output="screen",
+            parameters=[{
+                "ready_topic": "/cucumber/system_ready",
+                "require_arm": require_arm,
+                "require_camera": True,
+                "require_seg": True,
+                "require_analysis": True,
+                "require_depth": ParameterValue(
+                    LaunchConfiguration("run_depth"), value_type=bool
+                ),
+            }],
+        )
+        actions.append(system_ready)
 
     return LaunchDescription(actions)

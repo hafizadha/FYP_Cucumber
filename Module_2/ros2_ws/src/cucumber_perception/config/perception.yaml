@@ -62,10 +62,16 @@
     settle_eps_area_frac: 0.05
     # Fallback: settle anyway once a track has lived this long (seconds).
     settle_timeout_s: 3.0
-    # Gap (s) without a detection that resets the settle counter.
-    detection_lost_s: 0.3
+    # Gap (s) without a detection that resets the settle counter. Must be above
+    # the real YOLO detection period (~0.3-0.5 s on the Orin), otherwise the
+    # counter resets between every detection and no grade is ever produced.
+    detection_lost_s: 0.8
     # After a grade, re-arm only once the cucumber has been absent this long.
     rearm_gap_s: 1.0
+
+    # Prime the heavy analysis (skan/Numba JIT + colour + defect model) in a
+    # background thread at startup so the first grade is not stalled.
+    warm_up: true
 
     # Load Module 1's defect segmentation model (rot/scars) lazily on first grade.
     load_defect_model: true
