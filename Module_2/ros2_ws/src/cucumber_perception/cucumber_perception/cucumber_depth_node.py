@@ -105,7 +105,7 @@ class CucumberDepthNode(Node):
         self._tf_error_logged = False
         self._tf_ok_logged = False
 
-        # TF: camera_optical -> base_link (camera is a fixed child of link_5).
+        # Initiatiliase TF2 listeners and buffer using tf2_ros
         self._tf_buffer = tf2_ros.Buffer()
         self._tf_listener = tf2_ros.TransformListener(self._tf_buffer, self)
 
@@ -208,6 +208,8 @@ class CucumberDepthNode(Node):
             )
 
         scale = 1.0 if self._depth_encoding == "32FC1" else self._depth_scale
+
+
         d = depth[gy, gx].astype(np.float32) * scale
         valid = (d > self._min_depth) & (d < self._max_depth)
         if not np.any(valid):
@@ -217,6 +219,7 @@ class CucumberDepthNode(Node):
             return
 
         z = float(np.median(d[valid]))
+        
         u = float(msg.centroid_x)
         v = float(msg.centroid_y)
         x = (u - self._cx) * z / self._fx
@@ -225,6 +228,8 @@ class CucumberDepthNode(Node):
         tilt = self._tilt_angle(gx, gy)
 
         bx, by, bz, frame_id = self._resolve_point(msg.header, x, y, z)
+
+
 
         self._publish_depth_result(msg, bx, by, bz, tilt, frame_id)
         if self._publish_vis or self._show_window:
@@ -256,10 +261,12 @@ class CucumberDepthNode(Node):
 
         transform = None
         try:
+
             transform = self._tf_buffer.lookup_transform(
                 self._target_frame, self._camera_frame, header.stamp,
                 timeout=Duration(seconds=self._tf_timeout),
             )
+
         except (tf2_ros.LookupException, tf2_ros.ConnectivityException,
                 tf2_ros.ExtrapolationException):
             # Stamp may be slightly behind the TF buffer; retry at latest.
@@ -318,7 +325,7 @@ class CucumberDepthNode(Node):
         out.centroid_xyz.z = float(z)
         out.tilt_angle_rad = float(tilt)
         out.depth_m = float(z)
-        self._depth_pub.publish(out)
+        self.depth_pub.publish(out)
 
     def _annotate(
         self,

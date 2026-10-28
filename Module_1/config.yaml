@@ -31,15 +31,13 @@ inference:
   retina_masks: true
 
 # Curvature — ratio = RMS(perpendicular deviation to the tip-to-tip chord)
-# / chord length. The spine is the skeleton centreline extended along its
-# medial-axis tangent until it meets the true mask tips (see
-# scripts/spine_extension.py), then resampled and smoothed.
-# STRAIGHT < straight_threshold; CROOKED > crooked_threshold; else SLIGHTLY_CROOKED.
+# / chord length. The spine is the longest skeleton path (its endpoints are the
+# mask tips), resampled to uniform arc length and smoothed.
+# STRAIGHT < crooked_threshold; CROOKED >= crooked_threshold.
 curvature:
-  straight_threshold: 0.05
   crooked_threshold: 0.2
-  # Savitzky-Golay window (px) used to smooth the centreline before tip
-  # extension. Removes 1-px skeleton "staircase" zigzag from mask noise.
+  # Moving-average window (px) used to smooth the centreline. Removes 1-px
+  # skeleton "staircase" zigzag from mask noise.
   smooth_window: 9
 
 # Colour — HSV two-zone gating + CIELAB confirmation (see docs/Viva_Defense/04_HSV_Color_Analysis.md).
@@ -54,8 +52,8 @@ color:
   yellow_h_min: 12           # core yellow: 12 <= H < 20 AND S >= 50 AND b* > yellow_b_min
   yellow_core_h_max: 20
   yellow_core_s_min: 50
-  yellow_border_h_max: 30    # border yellow: 20 <= H < 30 AND S >= 100 AND b* > yellow_b_min
-  yellow_border_s_min: 100
+  yellow_border_h_max: 25   # border yellow: 20 <= H < 30 AND S >= 100 AND b* > yellow_b_min
+  yellow_border_s_min: 110
 
   # --- CIELAB confirmation ---
   yellow_b_min: 15           # b* floor: real yellowing, rejects grey/olive/dark pixels

@@ -40,7 +40,7 @@ echo "[run_module1] Killing stale perception/camera processes..."
 # Every node this stack can leave behind — missing entries here leak ~1 GB per
 # rerun (torch/CUDA contexts are large), so the whole set is cleared.
 for pat in cucumber_seg_node cucumber_analysis_node cucumber_depth_node \
-           sort_controller arm_home \
+           dashboard_bridge sort_controller arm_home \
            orbbec_camera_node robot_arm_controller ros_robot_controller move_group; do
   pkill -9 -f "${pat}" 2>/dev/null || true
 done

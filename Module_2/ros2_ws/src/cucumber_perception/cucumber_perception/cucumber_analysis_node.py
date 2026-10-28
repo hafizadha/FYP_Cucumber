@@ -130,7 +130,7 @@ class CucumberAnalysisNode(Node):
         if self._save_images:
             self._output_dir.mkdir(parents=True, exist_ok=True)
 
-        self._gate = StabilityGate(
+        self.gate = StabilityGate(
             required_frames=settle_frames,
             eps_centroid_px=eps_centroid,
             eps_area_frac=eps_area,
@@ -183,11 +183,11 @@ class CucumberAnalysisNode(Node):
 
         # ── state ─────────────────────────────────────────────────────────────
         self._latched = False
-        self._last_detection = 0.0
+        self.last_detection = 0.0
         # Freshest depth result: dict(x, y, z, tilt, frame, instance_id, t).
         self._last_depth: dict | None = None
         # Scan latch mirrored from sort_controller.
-        self._scan_enabled = True
+        self.scan_enabled = True
 
         # ── ROS I/O ───────────────────────────────────────────────────────────
         self._curv_pub = self.create_publisher(
@@ -203,7 +203,7 @@ class CucumberAnalysisNode(Node):
             GradeResult, "/cucumber/grade_result", 10
         )
         self._sub = self.create_subscription(
-            CucumberDetection, self._detections_topic, self._on_detection, 10
+            CucumberDetection, self._detections_topic, self.on_detection, 10
         )
         # Grasp source: the depth node's base-frame 3D point (Week 3).
         self._depth_sub = self.create_subscription(
@@ -212,7 +212,7 @@ class CucumberAnalysisNode(Node):
         # Mirror the sort latch so in-flight detections can't trigger a grade
         # while the arm is sorting (belt-and-braces with the seg-node latch).
         self._scan_sub = self.create_subscription(
-            Bool, self._scan_enable_topic, self._on_scan_enable, 10
+            Bool, self._scan_enable_topic, self.on_scan_enable, 10
         )
         self.create_timer(1.0 / timer_rate, self._on_timer)
 
@@ -261,32 +261,31 @@ class CucumberAnalysisNode(Node):
 
     # ── detection stream ──────────────────────────────────────────────────────
 
-    def _on_detection(self, msg: CucumberDetection) -> None:
+    def on_detection(self, msg: CucumberDetection) -> None:
         now = time.monotonic()
-        self._last_detection = now
+        self.last_detection = now
 
-        if not self._scan_enabled or self._latched:
+        if not self.scan_enabled or self._latched:
             return
 
-        parsed = self._parse(msg)
+        parsed = self.parse(msg)
         if parsed is None:
-            # Empty / malformed detection resets the settle counter.
             self.get_logger().debug("Detection unparsable; settle counter reset.")
-            self._gate.reset()
+            self.gate.reset()
             return
 
         centroid, area, roi = parsed
-        settled = self._gate.update(centroid, area, now)
+        settled = self.gate.update(centroid, area, now)
         self.get_logger().debug(
             f"det area={area} centroid=({centroid[0]:.1f},{centroid[1]:.1f}) "
             f"roi={'yes' if roi is not None else 'no'} "
-            f"settle={self._gate.count}/{self._gate.required_frames} settled={settled}"
+            f"settle={self.gate.count}/{self.gate.required_frames} settled={settled}"
         )
         if not settled:
             return
 
-        self._run_analysis(msg, roi)
-        self._gate.reset()
+        self.run_analysis(msg, roi)
+        self.gate.reset()
         self._latched = True  # wait for the cucumber to leave before re-grading
 
     def _on_depth_result(self, msg: Depth3DResult) -> None:
@@ -300,15 +299,15 @@ class CucumberAnalysisNode(Node):
             "t": time.monotonic(),
         }
 
-    def _on_scan_enable(self, msg: Bool) -> None:
+    def on_scan_enable(self, msg: Bool) -> None:
         enabled = bool(msg.data)
-        if enabled == self._scan_enabled:
+        if enabled == self.scan_enabled:
             return
-        self._scan_enabled = enabled
+        self.scan_enabled = enabled
         if not enabled:
             # Perception paused for a sort: drop settle/latch state so the next
             # cucumber starts clean.
-            self._gate.reset()
+            self.gate.reset()
             self._latched = False
         self.get_logger().info(
             f"Scan {'enabled' if enabled else 'disabled'}."
@@ -332,16 +331,16 @@ class CucumberAnalysisNode(Node):
 
     def _on_timer(self) -> None:
         now = time.monotonic()
-        gap = now - self._last_detection
+        gap = now - self.last_detection
 
-        if not self._latched and self._gate.tracking and gap > self._detection_lost_s:
+        if not self._latched and self.gate.tracking and gap > self._detection_lost_s:
             # Detection lost while settling → counter resets (PLAN.md).
-            self._gate.reset()
+            self.gate.reset()
             self.get_logger().debug("Detection lost; settle counter reset.")
 
         if self._latched and gap > self._rearm_gap_s:
             self._latched = False
-            self._gate.reset()
+            self.gate.reset()
             self.get_logger().info("Re-armed; waiting for the next cucumber.")
 
         self._maybe_unload_defect_model(now)
@@ -434,7 +433,7 @@ class CucumberAnalysisNode(Node):
             )
             return None
 
-    def _parse(self, msg: CucumberDetection):
+    def parse(self, msg: CucumberDetection):
         """Return ``(centroid, area, roi_bgra)`` or ``None`` if unusable."""
         w, h = int(msg.image_width), int(msg.image_height)
         if w <= 0 or h <= 0:
@@ -454,7 +453,7 @@ class CucumberAnalysisNode(Node):
 
         return centroid, area, roi
 
-    def _run_analysis(self, msg: CucumberDetection, roi: np.ndarray | None) -> None:
+    def run_analysis(self, msg: CucumberDetection, roi: np.ndarray | None) -> None:
         if roi is None:
             self.get_logger().warn(
                 "Settled detection carried no ROI (publish_roi=false?); skipping."

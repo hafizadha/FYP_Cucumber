@@ -33,6 +33,10 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("process_rate_hz", default_value="10.0"),
         DeclareLaunchArgument("device", default_value=""),
         DeclareLaunchArgument(
+            "publish_vis", default_value="false",
+            description="Publish annotated /cucumber/vis_frame (needed by the dashboard live feed).",
+        ),
+        DeclareLaunchArgument(
             "run_analysis", default_value="true",
             description="Run the Week 2 stability-gate + analysis/grade node.",
         ),
@@ -80,6 +84,9 @@ def generate_launch_description() -> LaunchDescription:
                 "imgsz": LaunchConfiguration("imgsz"),
                 "process_rate_hz": LaunchConfiguration("process_rate_hz"),
                 "device": LaunchConfiguration("device"),
+                "publish_vis": ParameterValue(
+                    LaunchConfiguration("publish_vis"), value_type=bool
+                ),
             },
         ],
     )

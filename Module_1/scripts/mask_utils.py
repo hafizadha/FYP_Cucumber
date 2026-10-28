@@ -12,12 +12,8 @@ from skimage.measure import label
 
 
 def clean_mask(mask: np.ndarray) -> np.ndarray:
-    """Clean a binary segmentation mask.
 
-    Returns a boolean array containing only the largest connected component
-    (8-connectivity) with interior holes filled. Empty masks are returned
-    unchanged.
-    """
+    # Keep only the largest connected component and fill interior holes so small
     mask = np.asarray(mask, dtype=bool)
     if not mask.any():
         return mask

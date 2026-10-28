@@ -56,7 +56,6 @@ class Inference:
 
 @dataclass(frozen=True)
 class Curvature:
-    straight_threshold: float
     crooked_threshold: float
     smooth_window: int
 

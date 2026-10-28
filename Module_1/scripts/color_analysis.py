@@ -24,21 +24,17 @@ from config import Config, load_config
 _DEFAULT_CFG = load_config()
 
 
-def _classify(
-    hsv: np.ndarray, lab: np.ndarray, cfg: Config
-) -> tuple[np.ndarray, np.ndarray]:
-    """Return ``(glare, yellow)`` boolean masks from HSV/Lab images.
+def classify( hsv: np.ndarray, lab: np.ndarray, cfg: Config ) -> tuple[np.ndarray, np.ndarray]:
 
-    ``lab`` is an OpenCV ``cv2.COLOR_*2Lab`` image; the ``b`` channel is centred
-    by subtracting 128 so neutral is 0.
-    """
     c = cfg.color
-    h, s, v = cv2.split(hsv)
-    _, _, b = cv2.split(lab)
+    h, s, v = cv2.split(hsv) #Split to Hue, Saturation, Value
+    _, _, b = cv2.split(lab) # Take only b* for confirmation
     b = b.astype(np.int16) - 128
 
+    # Glare zone has low saturation and high value.
     glare = (s <= c.glare_sat_max) & (v >= c.glare_val_min)
 
+    # Yellow zone is two-part: core and border.
     core_yellow = (
         (h >= c.yellow_h_min)
         & (h < c.yellow_core_h_max)
@@ -51,7 +47,7 @@ def _classify(
         & (s >= c.yellow_border_s_min)
         & (b > c.yellow_b_min)
     )
-    yellow = core_yellow 
+    yellow = core_yellow | border_yellow
 
     return glare, yellow
 
@@ -102,19 +98,22 @@ def grade_cucumber(roi_bgra: np.ndarray, cfg: Config = _DEFAULT_CFG) -> dict:
     if total == 0:
         raise ValueError("Empty cucumber mask")
 
+    # Convert to HSV and Lab for zone classification
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
     lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2Lab)
-    glare, yellow = _classify(hsv, lab, cfg)
+    glare, yellow = classify(hsv, lab, cfg)
 
-    n_glare = int((glare & mask).sum())
-    n_yellow = int((yellow & mask).sum())
 
-    glare_pct = n_glare / total * 100.0
-    analysable = total - n_glare
+    #Calculate pixels sum for each zone
+    yellow_pixels_sum = int((yellow & mask).sum())
+    glare_pixels_sum = int((glare & mask).sum())
+
+    glare_pct = glare_pixels_sum / total * 100.0
+    analysable = total - glare_pixels_sum
 
     if analysable > 0:
-        yellow_pct = n_yellow / analysable * 100.0
-        green_pct = (analysable - n_yellow) / analysable * 100.0
+        yellow_pct = yellow_pixels_sum / analysable * 100.0
+        green_pct = (analysable - yellow_pixels_sum) / analysable * 100.0
     else:
         yellow_pct = green_pct = 0.0
 
@@ -156,7 +155,7 @@ def _hue_zone_overlay(
     mask = np.asarray(mask, dtype=bool)
     hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
     lab = cv2.merge([L, A, B])
-    glare, yellow = _classify(hsv, lab, cfg)
+    glare, yellow = classify(hsv, lab, cfg)
 
     overlay = np.zeros_like(rgb, dtype=np.uint8)
     overlay[mask & ~yellow & ~glare] = (0, 200, 0)  # green
@@ -167,10 +166,7 @@ def _hue_zone_overlay(
 
 
 def color_zone_overlay_bgr(roi_bgra: np.ndarray, cfg: Config = _DEFAULT_CFG) -> np.ndarray:
-    """Return a BGR overlay image colour-coding each pixel's zone.
 
-    Background (alpha == 0) is black. Intended for saving inspection images.
-    """
     bgr = roi_bgra[:, :, :3]
     mask = roi_bgra[:, :, 3] > 0
     bgr = apply_white_balance(bgr, cfg)

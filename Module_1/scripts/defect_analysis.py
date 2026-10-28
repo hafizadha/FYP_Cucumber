@@ -1,19 +1,4 @@
-"""Defect analysis — YOLOv11 segmentation of rot and scars.
 
-Runs the defect segmentation model on the cucumber ROI and scores the detected
-rot/scar area as a percentage of the cucumber surface.
-
-Category mapping (segmentation-percentage based, see ``config.yaml`` -> defects):
-
-* ``SEVERE`` — rot >= 3% OR scars > 33%  (Grade C veto)
-* ``MINOR``  — rot < 3% (small decay, Grade B ceiling)
-* ``MAJOR``  — scars > 10% (Grade B ceiling)
-* ``NONE``   — scars <= 10% and no rot (Grade A eligible)
-
-Note: the OBB dimensional (mm/cm^2) scoring described in
-``docs/Viva_Defense/05_Defect_Detection.md`` is an alternative FYP 2 upgrade;
-the current implementation follows the trained segmentation model.
-"""
 from __future__ import annotations
 
 from functools import lru_cache

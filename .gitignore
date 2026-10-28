@@ -39,5 +39,9 @@ Module_2/agrobot_sim_ws/log/
 Module_2/output/
 
 
+# Throwaway notes only — never ignore build/source manifests that happen to
+# end in .txt (CMakeLists.txt, requirements.txt). Rules below re-include them.
 *.txt
+!CMakeLists.txt
+!requirements.txt
 

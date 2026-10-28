@@ -261,18 +261,22 @@ class MoveItInterface:
         opts.replan_attempts = 3
         goal.planning_options = opts
 
+
         send_future = self._move.send_goal_async(goal)
         rclpy.spin_until_future_complete(self._node, send_future)
         handle = send_future.result()
         if handle is None or not handle.accepted:
             self._node.get_logger().error("MoveIt goal rejected")
             return False
+        
         result_future = handle.get_result_async()
         rclpy.spin_until_future_complete(self._node, result_future)
         if not result_future.done():
             handle.cancel_goal_async()
             self._node.get_logger().error("MoveIt result timed out")
             return False
+
+        
         code = result_future.result().result.error_code.val
         ok = code == _MOVEIT_SUCCESS
         self._node.get_logger().info(

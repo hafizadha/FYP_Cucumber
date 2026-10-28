@@ -106,6 +106,24 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("sort_confidence_floor", default_value="0.5"),
         DeclareLaunchArgument("sort_constrain_orientation", default_value="true"),
         DeclareLaunchArgument("sort_grasp_roll", default_value="3.14159"),
+        # ── dashboard telemetry (REST + WebSocket) ───────────────────────────
+        DeclareLaunchArgument(
+            "with_dashboard", default_value="false",
+            description=(
+                "Run dashboard_bridge (REST :8000 + WS :8765) for the laptop "
+                "dashboard. Also enables publish_vis so a live frame exists."
+            ),
+        ),
+        DeclareLaunchArgument("dashboard_http_port", default_value="8000"),
+        DeclareLaunchArgument("dashboard_ws_port", default_value="8765"),
+        DeclareLaunchArgument(
+            "dashboard_public_host", default_value="",
+            description="Robot IP used in image URLs (empty => auto-detect).",
+        ),
+        DeclareLaunchArgument(
+            "publish_vis", default_value=LaunchConfiguration("with_dashboard"),
+            description="Publish annotated /cucumber/vis_frame (default: on with dashboard).",
+        ),
     ]
 
     camera = IncludeLaunchDescription(
@@ -140,6 +158,7 @@ def generate_launch_description() -> LaunchDescription:
             "process_rate_hz": LaunchConfiguration("process_rate_hz"),
             "run_depth": LaunchConfiguration("run_depth"),
             "show_window": LaunchConfiguration("show_window"),
+            "publish_vis": LaunchConfiguration("publish_vis"),
         }.items(),
     )
 
@@ -274,5 +293,41 @@ def generate_launch_description() -> LaunchDescription:
             }],
         )
         actions.append(system_ready)
+
+    # ── dashboard telemetry bridge (optional) ────────────────────────────────
+    try:
+        telemetry_share = get_package_share_directory("cucumber_telemetry")
+        telemetry_available = True
+    except Exception:  # noqa: BLE001
+        telemetry_available = False
+        print(
+            "[module1_only] cucumber_telemetry not found; dashboard_bridge "
+            "skipped. Build/source ros2_ws to enable with_dashboard."
+        )
+
+    if telemetry_available:
+        telemetry_params = os.path.join(telemetry_share, "config", "telemetry.yaml")
+        dashboard_bridge = Node(
+            package="cucumber_telemetry",
+            executable="dashboard_bridge",
+            name="dashboard_bridge",
+            output="screen",
+            parameters=[
+                telemetry_params,
+                {
+                    "http_port": ParameterValue(
+                        LaunchConfiguration("dashboard_http_port"), value_type=int
+                    ),
+                    "ws_port": ParameterValue(
+                        LaunchConfiguration("dashboard_ws_port"), value_type=int
+                    ),
+                    "public_host": ParameterValue(
+                        LaunchConfiguration("dashboard_public_host"), value_type=str
+                    ),
+                },
+            ],
+            condition=IfCondition(LaunchConfiguration("with_dashboard")),
+        )
+        actions.append(dashboard_bridge)
 
     return LaunchDescription(actions)

@@ -3,22 +3,17 @@
 Single-module pipeline for the cucumber curvature criterion:
 
 1. Skeletonise the mask and take the longest skeleton path (``skan``).
-2. Savitzky–Golay smooth the path, snapping its ends back to the raw skeleton
-   endpoints.
-3. Detect the true tips by medial-axis extension: march each skeleton endpoint
-   outward along its local tangent until it leaves the mask, taking the last
-   inside point.
-4. Build the tip-to-tip spine (ray trace → skeleton path → ray trace), resample
-   to uniform arc-length spacing, and re-smooth, re-anchoring the ends to the
-   exact tips.
-5. Score curvature as the RMS perpendicular deviation of the spine from the
+2. Moving-average smooth the path, snapping its ends back to the raw skeleton
+   endpoints — these endpoints are taken as the cucumber tips.
+3. Build the tip-to-tip spine from the skeleton path, resample to uniform
+   arc-length spacing, and re-smooth, re-anchoring the ends to the exact tips.
+4. Score curvature as the RMS perpendicular deviation of the spine from the
    tip-to-tip chord, normalised by chord length (``ratio = rms / chord``).
 
 Categories (thresholds from ``config.yaml``)::
 
-    STRAIGHT          ratio < straight_threshold
-    SLIGHTLY_CROOKED  straight_threshold <= ratio < crooked_threshold
-    CROOKED           ratio >= crooked_threshold
+    STRAIGHT  ratio < crooked_threshold
+    CROOKED   ratio >= crooked_threshold
 """
 from __future__ import annotations
 
@@ -27,7 +22,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from scipy.signal import savgol_filter
+from scipy.ndimage import uniform_filter1d
 from skan import Skeleton
 from skimage.morphology import skeletonize
 
@@ -38,9 +33,7 @@ CFG = load_config()
 # Spine geometry constants (pipeline-tuned).
 SMOOTH_WINDOW = 9          # skeleton-path smoothing window (px)
 RESAMPLE_SPACING = 1.0     # px between resampled spine vertices
-SPINE_SMOOTH_WINDOW = 30   # savgol window (px) on the resampled spine
-EXT_STEP = 0.5             # medial-axis extension walk step (px)
-EXT_REF = 6                # skeleton point used to estimate the endpoint tangent
+SPINE_SMOOTH_WINDOW = 30   # moving-average window (px) on the resampled spine
 
 
 @dataclass
@@ -65,20 +58,12 @@ class CucumberMetrics:
         return getattr(self, key)
 
 
-def _savgol_smooth(path: np.ndarray, window: int) -> np.ndarray:
-    """Savitzky–Golay smooth a (n, 2) polyline per-coordinate (order 2)."""
+def _moving_average(path: np.ndarray, window: int) -> np.ndarray:
+    """Box-filter smooth a (n, 2) polyline with a single library call."""
     n = len(path)
-    if window <= 0 or n < 5:
+    if window <= 1 or n < 3:
         return path.astype(np.float64)
-    if window % 2 == 0:
-        window -= 1
-    window = min(window, n - (1 if n % 2 == 0 else 0))
-    if window < 3:
-        return path.astype(np.float64)
-    smooth = np.empty_like(path, dtype=np.float64)
-    smooth[:, 0] = savgol_filter(path[:, 0].astype(np.float64), window, 2)
-    smooth[:, 1] = savgol_filter(path[:, 1].astype(np.float64), window, 2)
-    return smooth
+    return uniform_filter1d(path.astype(np.float64), min(window, n), axis=0, mode="nearest")
 
 
 def _extract_spine(mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -93,7 +78,7 @@ def _extract_spine(mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     obj = Skeleton(skel.astype(np.uint8))
     longest = int(np.argmax(obj.path_lengths()))
     raw = obj.path_coordinates(longest).astype(np.float64)
-    path = _savgol_smooth(raw, SMOOTH_WINDOW)
+    path = _moving_average(raw, SMOOTH_WINDOW)
     path[0] = raw[0]
     path[-1] = raw[-1]
     return path, raw
@@ -121,64 +106,12 @@ def _smooth_spine(
     tip_b,
     window: int = SPINE_SMOOTH_WINDOW,
 ) -> np.ndarray:
-    """Savgol-smooth a resampled spine and re-anchor it to the exact tips."""
-    n = len(points)
-    if window % 2 == 0:
-        window -= 1
-    window = min(window, n - (1 if n % 2 == 0 else 0))
-    if n < 5 or window < 3:
-        return points
-    out = np.empty_like(points, dtype=np.float64)
-    out[:, 0] = savgol_filter(points[:, 0].astype(np.float64), window, 2)
-    out[:, 1] = savgol_filter(points[:, 1].astype(np.float64), window, 2)
+    """Moving-average smooth a resampled spine and re-anchor it to the exact tips."""
+    out = _moving_average(points, window)
+    out = out.copy()
     out[0] = np.asarray(tip_a, np.float64)
     out[-1] = np.asarray(tip_b, np.float64)
     return out
-
-
-def _trace_ray(start: np.ndarray, end: np.ndarray, step: float = EXT_STEP) -> np.ndarray:
-    """Build a straight-line trace from ``start`` to ``end`` at ~step px spacing.
-
-    The trace excludes ``start`` and includes ``end`` (fixed tangent, constant
-    step), matching the medial-axis extension walk.
-    """
-    d = end - start
-    dist = float(np.linalg.norm(d))
-    if dist < 1e-6:
-        return np.array([end])
-    n = max(1, int(dist / step))
-    t = np.linspace(0.0, 1.0, n + 1)[1:]  # exclude start point
-    return start + t[:, None] * d
-
-
-def _medial_axis_extension(path: np.ndarray, mask: np.ndarray, k: int = EXT_REF):
-    """Extend each skeleton endpoint along its local tangent to the mask boundary.
-
-    Returns ``(tip_a, tip_b)`` in ``(row, col)`` — the last in-mask point on each
-    straight ray from the endpoint toward the tangent estimated over the first/last
-    ``k`` skeleton points.
-    """
-    def extend(idx):
-        end = path[idx]
-        ref = path[k] if idx == 0 else path[-1 - k]
-        d = end - ref
-        nrm = np.linalg.norm(d)
-        if nrm < 1e-9:
-            return end
-        d = d / nrm
-        p = end.astype(np.float64)
-        step = EXT_STEP
-        for _ in range(int(1e4)):
-            nxt = p + d * step
-            r, c = int(round(nxt[0])), int(round(nxt[1]))
-            if r < 0 or c < 0 or r >= mask.shape[0] or c >= mask.shape[1]:
-                break
-            if not mask[r, c]:
-                break
-            p = nxt
-        return p
-
-    return extend(0), extend(len(path) - 1)
 
 
 def _evaluate_chord(tip_a, tip_b, path: np.ndarray) -> dict:
@@ -231,24 +164,13 @@ def analyze_mask(mask: np.ndarray, roi_bgr: np.ndarray | None = None) -> Cucumbe
     if not skel.any():
         raise ValueError("Empty skeleton might be abscence of masks.")
 
-    # Skeleton centreline (longest path, smoothed).
-    skeleton_path, _raw = _extract_spine(mask)
-
-    # Tip detection — medial-axis extension: walk from each skeleton endpoint
-    # along the local tangent until the mask boundary, returning the last inside
-    # point.
-    tip_a, tip_b = _medial_axis_extension(skeleton_path, mask)
-    tip_a = np.asarray(tip_a, np.float64)
-    tip_b = np.asarray(tip_b, np.float64)
+    # Skeleton centreline (longest path, smoothed); its endpoints are the tips.
+    skeleton_path, raw = _extract_spine(mask)
+    tip_a, tip_b = raw[0].astype(np.float64), raw[-1].astype(np.float64)
     tips = (tip_a, tip_b)
 
-    # Build traces (straight rays from skeleton endpoints to the detected tips).
-    trace_a = _trace_ray(skeleton_path[0], tip_a)
-    trace_b = _trace_ray(skeleton_path[-1], tip_b)
-
-    # Assemble the tip-to-tip raw polyline, then resample and smooth.
-    raw_spine = np.vstack([trace_a[::-1], skeleton_path, trace_b])
-    spine = _resample_uniform(raw_spine)
+    # Resample the skeleton centreline to uniform arc length, then smooth.
+    spine = _resample_uniform(skeleton_path)
     spine = _smooth_spine(spine, tip_a, tip_b)
 
     # Curvature via tip-to-tip chord.
@@ -268,10 +190,8 @@ def analyze_mask(mask: np.ndarray, roi_bgr: np.ndarray | None = None) -> Cucumbe
         perpendicular = np.zeros(len(spine))
 
     # Classify (thresholds from config).
-    if ratio < CFG.curvature.straight_threshold:
+    if ratio < CFG.curvature.crooked_threshold:
         category = "STRAIGHT"
-    elif ratio < CFG.curvature.crooked_threshold:
-        category = "SLIGHTLY_CROOKED"
     else:
         category = "CROOKED"
 

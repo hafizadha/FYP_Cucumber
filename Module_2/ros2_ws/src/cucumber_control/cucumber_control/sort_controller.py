@@ -220,11 +220,13 @@ class SortController(Node):
             return None
         return msg
 
-    def _set_scan(self, enabled: bool) -> None:
+    def set_scan(self, enabled: bool) -> None:
         msg = Bool()
         msg.data = bool(enabled)
         self._scan_pub.publish(msg)
         self.get_logger().info(f"scan_enable = {enabled}")
+
+
 
     # ── pose helpers ──────────────────────────────────────────────────────────
 
@@ -268,14 +270,15 @@ class SortController(Node):
 
         while rclpy.ok() and not self._stop.is_set():
             self._state = SCANNING
-            self._set_scan(True)
+            self.set_scan(True)
             grade = self._wait_for_grade()
             if grade is None:
                 break
             self._state = SORTING
-            self._set_scan(False)
-            self._sort(grade)
-            # Return to the scan pose for the next cucumber.
+            self.set_scan(False)
+            self.sort(grade)
+
+            # Return  back to scan post
             self._iface.arm_to(self._scan_pose)
 
         self._state = STOPPED
@@ -297,7 +300,10 @@ class SortController(Node):
                 return None
         return None
 
-    def _sort(self, grade: GradeResult) -> bool:
+    def sort(self, grade: GradeResult) -> bool:
+
+
+
         p = grade.pick_xyz
         x, y = float(p.x), float(p.y)
         z = clamp_z(float(p.z), self._tray_z, self._tray_z_tol)
@@ -308,6 +314,8 @@ class SortController(Node):
             f"SORTING grade {grade.grade} -> {sort_pose}: pick=({x:.3f},{y:.3f},{z:.3f})"
             f" yaw={yaw:.2f} rad"
         )
+
+
 
         steps = [
             ("open gripper", lambda: self._iface.gripper(self._gripper_open)),

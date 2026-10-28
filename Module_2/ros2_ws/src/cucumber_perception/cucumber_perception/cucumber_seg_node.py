@@ -109,6 +109,7 @@ class CucumberSegNode(Node):
 
         from ultralytics import YOLO  # lazy: keep non-inference runs light
 
+
         self._bridge = CvBridge()
         self.get_logger().info(f"Loading YOLOv11-seg weights: {self._weights}")
         self._model = YOLO(self._weights)
@@ -124,6 +125,7 @@ class CucumberSegNode(Node):
         self._sub = self.create_subscription(
             Image, self._color_topic, self._on_image, qos_profile_sensor_data
         )
+
         # Optional inference pause while the arm sorts (accuracy-neutral).
         if self._pause_after_grade_s > 0.0:
             self.create_subscription(
@@ -178,7 +180,7 @@ class CucumberSegNode(Node):
                 device=self._device or None,
                 verbose=False,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  
             self.get_logger().error(f"YOLO inference failed: {exc}")
             return
 
@@ -219,9 +221,6 @@ class CucumberSegNode(Node):
             )
         mask_bool = mask_small > 0.5
 
-        # Clean the mask (Module 1 mask_utils.clean_mask): keep only the largest
-        # connected component and fill holes, so spurs/fragments do not distort
-        # downstream curvature/colour/defect analysis.
         if self._clean_mask is not None:
             mask_bool = self._clean_mask(mask_bool)
 
@@ -247,6 +246,7 @@ class CucumberSegNode(Node):
             else f"{self.get_clock().now().nanoseconds}"
         )
 
+        # Build the CucumberDetection message
         out = CucumberDetection()
         out.header = header
         out.instance_id = instance_id
@@ -257,9 +257,6 @@ class CucumberSegNode(Node):
         out.bbox_y = by1
         out.bbox_width = bw
         out.bbox_height = bh
-
-        # Centroid + area computed once here (float64 => lossless mean) so the
-        # full-resolution mask is never transported; ROI alpha carries the mask.
         out.centroid_x = float(xs.mean())
         out.centroid_y = float(ys.mean())
         out.mask_area = int(xs.size)
