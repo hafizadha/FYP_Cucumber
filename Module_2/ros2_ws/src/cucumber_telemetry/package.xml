@@ -16,9 +16,9 @@
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-opencv</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
-  <!-- Runtime-only pip/apt dependencies for the bridge server:
-       python3 -m pip install fastapi uvicorn   (also available as apt
-       python3-fastapi / python3-uvicorn on Ubuntu 22.04) -->
+  <!-- Runtime-only dependencies for the bridge server:
+       sudo apt install python3-fastapi python3-uvicorn
+       (or: python3 -m pip install fastapi uvicorn) -->
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>

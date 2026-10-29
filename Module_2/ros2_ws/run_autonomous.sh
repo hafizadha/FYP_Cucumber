@@ -25,9 +25,14 @@ if [[ -z "${COCOABOT_WS:-}" ]]; then
   done
 fi
 
+ARGS=("$@")
+# shellcheck source=scripts/dashboard_args.sh
+source "${WS_DIR}/scripts/dashboard_args.sh"
+apply_dashboard_defaults
+
 echo "[run_autonomous] Killing stale autonomous/arm/camera processes..."
 for pat in autonomous_controller demo_controller sort_controller arm_home \
-           cucumber_seg_node cucumber_analysis_node cucumber_depth_node \
+           dashboard_bridge cucumber_seg_node cucumber_analysis_node cucumber_depth_node \
            orbbec_camera_node robot_arm_controller ros_robot_controller move_group; do
   pkill -9 -f "${pat}" 2>/dev/null || true
 done
@@ -45,5 +50,8 @@ else
 fi
 source "${WS_DIR}/install/setup.bash"
 
+if [[ "${DASHBOARD_ENABLED}" == "true" ]]; then
+  echo "[run_autonomous] Dashboard bridge: ${DASHBOARD_REST_URL} | ${DASHBOARD_WS_URL}"
+fi
 echo "[run_autonomous] Launching cucumber_bringup/autonomous.launch.py..."
-ros2 launch cucumber_bringup autonomous.launch.py "$@"
+ros2 launch cucumber_bringup autonomous.launch.py "${ARGS[@]}"

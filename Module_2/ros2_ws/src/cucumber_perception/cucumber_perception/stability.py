@@ -18,12 +18,12 @@ class StabilityGate:
         self.timeout_s = float(timeout_s)
 
         self.prev: tuple[tuple[float, float], int] | None = None
-        self.count = 0
+        self._count = 0
         self.track_start: float | None = None
 
     @property
     def count(self) -> int:
-        return self.count
+        return self._count
 
     @property
     def tracking(self) -> bool:
@@ -31,14 +31,14 @@ class StabilityGate:
 
     def reset(self) -> None:
         self.prev = None
-        self.count = 0
+        self._count = 0
         self.track_start = None
 
     def update(self, centroid: tuple[float, float], area: int, now: float) -> bool:
         if self.prev is None:
             # First observation of a cucumber, dont settles immediately
             self.prev = (centroid, area)
-            self.count = 1
+            self._count = 1
             self.track_start = now
             return False
 
@@ -48,15 +48,15 @@ class StabilityGate:
 
         # Update  consecutive still-frame count based on thresholds.
         if disp <= self.eps_centroid_px and area_frac <= self.eps_area_frac:
-            self.count += 1
+            self._count += 1
         else:
-            self.count = 1
+            self._count = 1
 
         # Update the previous observation for the next frame
         self.prev = (centroid, area)
 
         # Check if the gate has settled based on the count
-        if self.count >= self.required_frames:
+        if self._count >= self.required_frames:
             return True
 
 

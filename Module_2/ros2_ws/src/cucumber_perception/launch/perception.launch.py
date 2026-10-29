@@ -64,7 +64,7 @@ def generate_launch_description() -> LaunchDescription:
             "camera_info_topic", default_value="/camera/color/camera_info",
         ),
         DeclareLaunchArgument(
-            "show_window", default_value="true",
+            "show_window", default_value="false",
             description="Show the live cv2 XYZ/distance window.",
         ),
     ]

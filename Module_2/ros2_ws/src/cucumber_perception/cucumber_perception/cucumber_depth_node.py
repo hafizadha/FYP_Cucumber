@@ -325,7 +325,7 @@ class CucumberDepthNode(Node):
         out.centroid_xyz.z = float(z)
         out.tilt_angle_rad = float(tilt)
         out.depth_m = float(z)
-        self.depth_pub.publish(out)
+        self._depth_pub.publish(out)
 
     def _annotate(
         self,

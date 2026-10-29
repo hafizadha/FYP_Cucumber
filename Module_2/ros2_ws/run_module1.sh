@@ -79,10 +79,18 @@ for a in "$@"; do
   esac
 done
 
+# shellcheck source=scripts/dashboard_args.sh
+source "${WS_DIR}/scripts/dashboard_args.sh"
+apply_dashboard_defaults
+
 if [[ "${WITH_SORT}" == "true" ]]; then
   echo "[run_module1] SORT ENABLED (sort_controller holds the 'scanning' pose)."
 else
   echo "[run_module1] Sort DISABLED — pass with_sort:=true to move the arm after a grade."
+fi
+
+if [[ "${DASHBOARD_ENABLED}" == "true" ]]; then
+  echo "[run_module1] Dashboard bridge: ${DASHBOARD_REST_URL} | ${DASHBOARD_WS_URL}"
 fi
 
 echo "[run_module1] Motion is gated on /cucumber/system_ready (MoveIt + controllers + camera + perception)."
