@@ -12,6 +12,10 @@
   <exec_depend>cucumber_perception</exec_depend>
   <exec_depend>cucumber_control</exec_depend>
   <exec_depend>orbbec_camera</exec_depend>
+  <exec_depend>moveit_configs_utils</exec_depend>
+  <exec_depend>moveit_ros_move_group</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>controller_manager</exec_depend>
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>

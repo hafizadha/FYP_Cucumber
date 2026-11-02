@@ -67,8 +67,8 @@ source "${WS_DIR}/install/setup.bash"
 # shellcheck source=scripts/ros_network_env.sh
 source "${WS_DIR}/scripts/ros_network_env.sh"
 
-# Headless robot: MoveIt's move_group launch reads DISPLAY; ensure it exists.
-export DISPLAY="${DISPLAY:-}"
+# move_group is headless-safe (MoveIt 3D sensors are disabled in
+# cucumber_bringup/cocoabot_arm.launch.py); RViz still needs a real DISPLAY.
 
 # ── Parse launch arguments first (so with_sort can set sensible defaults) ─────
 # with_sort:=true runs cucumber_control/sort_controller, which owns the grade→sort

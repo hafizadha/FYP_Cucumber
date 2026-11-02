@@ -166,7 +166,7 @@ def generate_launch_description() -> LaunchDescription:
 
     # ── cocoabot arm bringup (optional, from cocoabot_ws) ─────────────────────
     try:
-        cocoabot_share = get_package_share_directory("cocoabot_moveit_config")
+        get_package_share_directory("cocoabot_moveit_config")
         arm_available = True
     except Exception:  # noqa: BLE001
         arm_available = False
@@ -178,7 +178,7 @@ def generate_launch_description() -> LaunchDescription:
     if arm_available:
         arm_demo = IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
-                os.path.join(cocoabot_share, "launch", "demo.launch.py")
+                os.path.join(bringup_share, "launch", "cocoabot_arm.launch.py")
             ),
             launch_arguments={"use_rviz": LaunchConfiguration("arm_rviz")}.items(),
             condition=IfCondition(LaunchConfiguration("with_arm")),

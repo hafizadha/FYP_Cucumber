@@ -53,8 +53,8 @@ source "${WS_DIR}/install/setup.bash"
 # shellcheck source=scripts/ros_network_env.sh
 source "${WS_DIR}/scripts/ros_network_env.sh"
 
-# Headless robot: MoveIt's move_group launch reads DISPLAY; ensure it exists.
-export DISPLAY="${DISPLAY:-}"
+# move_group is headless-safe (MoveIt 3D sensors are disabled in
+# cucumber_bringup/cocoabot_arm.launch.py); RViz still needs a real DISPLAY.
 
 echo "[run_demo] Launching cucumber_bringup/demo.launch.py..."
 ros2 launch cucumber_bringup demo.launch.py "${ARGS[@]}"

@@ -117,10 +117,9 @@ def generate_launch_description() -> LaunchDescription:
     # ── cocoabot arm bringup (optional; provides the JTC controllers) ──────────
     arm_available = True
     try:
-        cocoabot_share = get_package_share_directory("cocoabot_moveit_config")
+        get_package_share_directory("cocoabot_moveit_config")
     except Exception:  # noqa: BLE001
         arm_available = False
-        cocoabot_share = None
         print(
             "[demo] cocoabot_moveit_config not found; skipping arm bringup. "
             "Source cocoabot_ws/install/setup.bash."
@@ -129,7 +128,7 @@ def generate_launch_description() -> LaunchDescription:
     if arm_available:
         arm_demo = IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
-                os.path.join(cocoabot_share, "launch", "demo.launch.py")
+                os.path.join(bringup_share, "launch", "cocoabot_arm.launch.py")
             ),
             launch_arguments={"use_rviz": LaunchConfiguration("arm_rviz")}.items(),
             condition=IfCondition(LaunchConfiguration("with_arm")),
