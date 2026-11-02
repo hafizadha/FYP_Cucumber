@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import matplotlib
 matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 
 import cv2
 import numpy as np
@@ -12,7 +13,7 @@ from ultralytics import YOLO
 
 from config import load_config
 from color_analysis import grade_cucumber, color_zone_overlay_bgr
-from curvature_analysis import analyze_mask, plot_step_by_step
+from curvature_analysis import analyze_mask, plot_curvature_summary
 from defect_analysis import analyze_defects, get_defect_model
 from grading import assign_grade
 from mask_utils import clean_mask
@@ -123,7 +124,11 @@ def main() -> None:
                 curv_ratio, curv_cat = curv.ratio, curv.category
                 spine_length = _round_nan(curv.spine_length, 1)
                 curv_plot_path = curv_dir / f"{image_path.stem}_cuke{idx:02d}_curvature.png"
-                plot_step_by_step(curv, save_path=curv_plot_path)
+                fig = plot_curvature_summary(curv)
+                try:
+                    fig.savefig(curv_plot_path, dpi=150, bbox_inches="tight")
+                finally:
+                    plt.close(fig)
             else:
                 curv_ratio, curv_cat = float("nan"), "UNKNOWN"
                 spine_length = ""

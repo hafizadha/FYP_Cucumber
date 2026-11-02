@@ -24,7 +24,7 @@ import rclpy
 from cv_bridge import CvBridge
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Image
 from std_msgs.msg import Bool
 
@@ -59,6 +59,7 @@ class CucumberSegNode(Node):
         self.declare_parameter("publish_roi", True)
         self.declare_parameter("roi_pad", 2)
         self.declare_parameter("publish_vis", False)
+        self.declare_parameter("vis_rate_hz", 5.0)
         # Optional GPU saving: pause inference for this long after a grade is
         # published (arm is sorting). 0.0 = never pause (default, no timing change).
         self.declare_parameter("pause_after_grade_s", 0.0)
@@ -78,6 +79,9 @@ class CucumberSegNode(Node):
         self._publish_roi = bool(self.get_parameter("publish_roi").value)
         self._roi_pad = int(self.get_parameter("roi_pad").value)
         self._publish_vis = bool(self.get_parameter("publish_vis").value)
+        self._vis_rate_hz = float(self.get_parameter("vis_rate_hz").value)
+        self._last_vis = 0.0
+        self._latest_image: Image | None = None
         self._pause_after_grade_s = float(
             self.get_parameter("pause_after_grade_s").value
         )
@@ -121,9 +125,11 @@ class CucumberSegNode(Node):
         self._det_pub = self.create_publisher(
             CucumberDetection, "/cucumber/detections", 10
         )
-        self._vis_pub = self.create_publisher(Image, "/cucumber/vis_frame", 10)
+        self._vis_pub = self.create_publisher(Image, "/cucumber/vis_frame", 1)
         self._sub = self.create_subscription(
-            Image, self._color_topic, self._on_image, qos_profile_sensor_data
+            Image, self._color_topic, self._on_image,
+            QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=1,
+                       reliability=ReliabilityPolicy.BEST_EFFORT),
         )
 
         # Optional inference pause while the arm sorts (accuracy-neutral).
@@ -137,8 +143,8 @@ class CucumberSegNode(Node):
             Bool, self._scan_enable_topic, self._on_scan_enable, 10
         )
 
-        self._period = 1.0 / self._rate_hz if self._rate_hz > 0.0 else 0.0
-        self._last_proc = 0.0
+        if self._rate_hz > 0.0:
+            self.create_timer(1.0 / self._rate_hz, self._process_latest)
         self.get_logger().info(f"Subscribed to colour topic: {self._color_topic}")
 
     # ── inference ─────────────────────────────────────────────────────────────
@@ -153,16 +159,26 @@ class CucumberSegNode(Node):
                 f"Scan {'enabled' if enabled else 'disabled'} (sort latch)."
             )
         self._scan_enabled = enabled
+        # A queued pre-sort image must not be reused after scanning resumes.
+        self._latest_image = None
 
     def _on_image(self, msg: Image) -> None:
+        if self._rate_hz <= 0.0:
+            self._process_image(msg)
+        elif self._scan_enabled:
+            self._latest_image = msg
+
+    def _process_latest(self) -> None:
+        msg, self._latest_image = self._latest_image, None
+        if msg is not None:
+            self._process_image(msg)
+
+    def _process_image(self, msg: Image) -> None:
         if not self._scan_enabled:
             return
         now = time.monotonic()
         if now < self._paused_until:
             return
-        if self._period and (now - self._last_proc) < self._period:
-            return
-        self._last_proc = now
 
         try:
             frame = self._bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8")
@@ -185,9 +201,13 @@ class CucumberSegNode(Node):
             return
 
         result = results[0]
-        if self._publish_vis:
-            # result.plot() re-renders masks/boxes each frame — skip unless asked.
+        vis_period = 1.0 / self._vis_rate_hz if self._vis_rate_hz > 0 else 0.0
+        if (self._publish_vis and self._vis_pub.get_subscription_count() > 0
+                and time.monotonic() - self._last_vis >= vis_period):
+            # Preview cadence is independent of inference; drawing every mask
+            # at 15 Hz wastes work when the dashboard displays only 5 Hz.
             self._publish_vis_frame(result.plot(), msg.header)
+            self._last_vis = time.monotonic()
 
         detections = self._extract_detections(result, frame, msg.header)
         if detections is None:

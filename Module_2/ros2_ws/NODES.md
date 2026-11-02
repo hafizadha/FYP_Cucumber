@@ -705,9 +705,8 @@ REST:
 | `GET /records/{id}` | one record |
 | `GET /settings/thresholds` | read Module 1 thresholds |
 | `PUT /settings/thresholds` | persist thresholds to `Module_1/config.yaml` |
-| `GET /media/live.jpg` | latest annotated frame |
-| `/media/analysis/...` | Module 1 analysis images |
-| `/media/snapshots/...` | saved annotated grade snapshots |
+| `GET /media/live.jpg` | latest raw camera frame |
+| `GET /media/records/{id}/{kind}` | record image BLOB from SQLite |
 
 WebSocket:
 
@@ -719,9 +718,10 @@ WebSocket:
 2. Buffers curvature/colour/defect results **by `instance_id`**.
 3. On `GradeResult`, looks up the matching sub-results.
 4. Assembles a `CucumberRecord` with `build_record()`.
-5. Saves an annotated snapshot of the latest frame.
-6. Pushes the record to all connected dashboards.
-7. Keeps a bounded `OrderedDict` history (`history_max`, default 200).
+5. Encodes the frame and reads the Module 1 analysis PNGs.
+6. Persists the record and image BLOBs in SQLite (`cucumber.db`).
+7. Pushes the record to all connected dashboards.
+8. `GET /records` returns the newest `history_max` rows from SQLite.
 
 ### Code — correlate sub-results and build a record
 

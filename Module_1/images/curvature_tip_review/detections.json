@@ -1,0 +1,85 @@
+[
+  {
+    "image": "1upo9uyj4t9z.jpg",
+    "rois": [
+      "1upo9uyj4t9z_cuke00.png"
+    ]
+  },
+  {
+    "image": "Untitled.jpeg",
+    "rois": [
+      "Untitled_cuke00.png"
+    ]
+  },
+  {
+    "image": "belly_rot.jpeg",
+    "rois": [
+      "belly_rot_cuke00.png"
+    ]
+  },
+  {
+    "image": "crooked.jpeg",
+    "rois": [
+      "crooked_cuke00.png"
+    ]
+  },
+  {
+    "image": "crooked2.jpeg",
+    "rois": [
+      "crooked2_cuke00.png"
+    ]
+  },
+  {
+    "image": "cuke.jpeg",
+    "rois": [
+      "cuke_cuke00.png"
+    ]
+  },
+  {
+    "image": "images.jpeg",
+    "rois": []
+  },
+  {
+    "image": "jshaped.jpeg",
+    "rois": [
+      "jshaped_cuke00.png"
+    ]
+  },
+  {
+    "image": "mock.jpeg",
+    "rois": [
+      "mock_cuke00.png"
+    ]
+  },
+  {
+    "image": "new.jpeg",
+    "rois": [
+      "new_cuke00.png"
+    ]
+  },
+  {
+    "image": "ripe.jpeg",
+    "rois": [
+      "ripe_cuke00.png",
+      "ripe_cuke01.png"
+    ]
+  },
+  {
+    "image": "sample.png",
+    "rois": [
+      "sample_cuke00.png"
+    ]
+  },
+  {
+    "image": "sample2.png",
+    "rois": [
+      "sample2_cuke00.png"
+    ]
+  },
+  {
+    "image": "yellow.jpeg",
+    "rois": [
+      "yellow_cuke00.png"
+    ]
+  }
+]

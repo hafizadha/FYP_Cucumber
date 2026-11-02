@@ -31,8 +31,8 @@ inference:
   retina_masks: true
 
 # Curvature — ratio = RMS(perpendicular deviation to the tip-to-tip chord)
-# / chord length. The spine is the longest skeleton path (its endpoints are the
-# mask tips), resampled to uniform arc length and smoothed.
+# / chord length. The spine is the longest end-to-end skeleton path, extended
+# along local tangents to the mask boundary, then resampled and smoothed.
 # STRAIGHT < crooked_threshold; CROOKED >= crooked_threshold.
 curvature:
   crooked_threshold: 0.2

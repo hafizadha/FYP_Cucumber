@@ -30,6 +30,8 @@
     # Annotated /cucumber/vis_frame (YOLO plot + publish per frame). Off by
     # default: the depth node already renders the annotated view.
     publish_vis: false
+    # Render preview independently of the inference rate.
+    vis_rate_hz: 5.0
     # Pause YOLO for this long after a grade is published (arm is sorting).
     # 0.0 = never pause (default; identical loop timing).
     pause_after_grade_s: 0.0

@@ -21,6 +21,7 @@
     cors_origins: ["*"]
 
     # ── history / media ───────────────────────────────────────────────────────
+    # Maximum number of newest records returned by GET /records.
     history_max: 200
     jpeg_quality: 80
     # Live-frame event cadence pushed to the dashboard (Hz). 0 = every frame.
@@ -29,7 +30,8 @@
     detection_stale_s: 2.0
 
     # ── topics ────────────────────────────────────────────────────────────────
-    frame_topic: /cucumber/vis_frame
+    # Raw camera stream for the live dashboard feed.
+    live_frame_topic: /camera/color/image_raw
     detections_topic: /cucumber/detections
     grade_topic: /cucumber/grade_result
     curvature_topic: /cucumber/curvature_result
@@ -38,10 +40,12 @@
     scan_enable_topic: /cucumber/scan_enable
 
     # ── storage ───────────────────────────────────────────────────────────────
+    # Module 1 analysis images are read from here once and stored as DB BLOBs.
     # Empty => <repo>/Module_2/output/grading (same as cucumber_analysis_node).
     analysis_output_dir: ""
-    # Empty => <repo>/Module_2/output/dashboard_snapshots.
-    snapshots_dir: ""
+    # SQLite database for records + image BLOBs.
+    # Empty => <repo>/Module_2/output/cucumber.db.
+    database_path: ""
     # Empty => <repo>/Module_1/config.yaml (settings GET/PUT source of truth).
     config_path: ""
     record_id_prefix: "cuke"

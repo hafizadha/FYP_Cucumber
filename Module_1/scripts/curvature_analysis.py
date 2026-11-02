@@ -2,9 +2,10 @@
 
 Single-module pipeline for the cucumber curvature criterion:
 
-1. Skeletonise the mask and take the longest skeleton path (``skan``).
-2. Moving-average smooth the path, snapping its ends back to the raw skeleton
-   endpoints — these endpoints are taken as the cucumber tips.
+1. Skeletonise the mask and take the longest end-to-end graph path (``skan``
+   + SciPy), including paths that cross skeleton junctions.
+2. Fit a local tangent at each endpoint (OpenCV), then extend it until the
+   first mask boundary. Skeleton endpoints alone stop short of rounded tips.
 3. Build the tip-to-tip spine from the skeleton path, resample to uniform
    arc-length spacing, and re-smooth, re-anchoring the ends to the exact tips.
 4. Score curvature as the RMS perpendicular deviation of the spine from the
@@ -23,6 +24,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from scipy.ndimage import uniform_filter1d
+from scipy.sparse.csgraph import dijkstra
 from skan import Skeleton
 from skimage.morphology import skeletonize
 
@@ -67,21 +69,95 @@ def _moving_average(path: np.ndarray, window: int) -> np.ndarray:
 
 
 def _extract_spine(mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Return ``(smoothed_path, raw_path)`` of the longest skeleton path.
-
-    Coordinates are ``(row, col)``. The smoothed path is snapped to the raw
-    skeleton endpoints so it runs tip to tip (skeleton-level tips).
-    """
-    skel = skeletonize(mask)
-    if not skel.any():
+    """Find the full skeleton path between the two most distant endpoints."""
+    skeleton = skeletonize(mask)
+    if not skeleton.any():
         raise ValueError("Empty skeleton")
-    obj = Skeleton(skel.astype(np.uint8))
-    longest = int(np.argmax(obj.path_lengths()))
-    raw = obj.path_coordinates(longest).astype(np.float64)
-    path = _moving_average(raw, SMOOTH_WINDOW)
-    path[0] = raw[0]
-    path[-1] = raw[-1]
-    return path, raw
+
+    skeleton_graph = Skeleton(skeleton.astype(np.uint8))
+    # An endpoint has only one neighbouring skeleton pixel.
+    endpoints = np.flatnonzero(skeleton_graph.degrees == 1)
+    if len(endpoints) < 2:
+        raise ValueError("Skeleton has fewer than two endpoints")
+
+    # SciPy finds the distances along the skeleton, including its junctions.
+    distances, previous = dijkstra(
+        skeleton_graph.graph, directed=False,
+        indices=endpoints, return_predecessors=True,
+    )
+    # Each row of distances starts from one endpoint. Pick the farthest pair.
+    longest_distance = 0.0
+    start_index = None
+    end_node = None
+    for i in range(len(endpoints)):
+        for node in endpoints:
+            distance = distances[i, node]
+            if np.isfinite(distance) and distance > longest_distance:
+                longest_distance = distance
+                start_index = i
+                end_node = int(node)
+
+    if start_index is None:
+        raise ValueError("No connected skeleton endpoints")
+
+    # Trace the selected path backwards, then put it in start-to-end order.
+    path_nodes = [end_node]
+    current_node = end_node
+    start_node = endpoints[start_index]
+    while current_node != start_node:
+        current_node = int(previous[start_index, current_node])
+        path_nodes.append(current_node)
+    path_nodes.reverse()
+
+    raw_path = skeleton_graph.coordinates[path_nodes].astype(np.float64)
+    smooth_path = _moving_average(raw_path, SMOOTH_WINDOW)
+    smooth_path[0] = raw_path[0]
+    smooth_path[-1] = raw_path[-1]
+    return smooth_path, raw_path
+
+
+def _extend_tip(mask: np.ndarray, path: np.ndarray) -> np.ndarray:
+    """Fit a direction near the first endpoint and follow it to the mask edge.
+
+    Points use (row, column), so reverse the path to extend the other end.
+    """
+    # Padding makes the image border count as background too.
+    padded_mask = np.pad(mask.astype(np.uint8), 1)
+    distance_to_edge = cv2.distanceTransform(padded_mask, cv2.DIST_L2, 5)
+    distance_to_edge = distance_to_edge[1:-1, 1:-1]
+    row, col = np.rint(path[0]).astype(int)
+
+    # Use about one cucumber width to estimate the direction near this end.
+    fit_length = max(8.0, 2.0 * float(distance_to_edge[row, col]))
+    point_count = 2
+    path_length = np.linalg.norm(path[1] - path[0])
+    while point_count < len(path) and path_length < fit_length:
+        path_length += np.linalg.norm(path[point_count] - path[point_count - 1])
+        point_count += 1
+    end_points = path[:point_count].astype(np.float32)
+
+    fitted_line = cv2.fitLine(end_points, cv2.DIST_L2, 0, 0.01, 0.01)
+    # The first two values describe the line's direction.
+    direction = fitted_line[:2].reshape(2).astype(np.float64)
+    outward_direction = end_points[0] - end_points[-1]
+    if np.dot(direction, outward_direction) < 0:
+        direction = -direction
+
+    # Move half a pixel at a time. Stop at the first background pixel so the
+    # extension cannot cross a gap and reach another part of a bent cucumber.
+    height, width = mask.shape
+    max_distance = np.hypot(height, width) + 1.0
+    tip = np.rint(path[0]).astype(np.float64)
+    for distance in np.arange(0.0, max_distance, 0.5):
+        point = path[0] + distance * direction
+        row, col = np.rint(point).astype(int)
+        if row < 0 or row >= height or col < 0 or col >= width:
+            break
+        if not mask[row, col]:
+            break
+        tip = np.array([row, col], dtype=np.float64)
+
+    return tip
 
 
 def _resample_uniform(
@@ -164,13 +240,14 @@ def analyze_mask(mask: np.ndarray, roi_bgr: np.ndarray | None = None) -> Cucumbe
     if not skel.any():
         raise ValueError("Empty skeleton might be abscence of masks.")
 
-    # Skeleton centreline (longest path, smoothed); its endpoints are the tips.
-    skeleton_path, raw = _extract_spine(mask)
-    tip_a, tip_b = raw[0].astype(np.float64), raw[-1].astype(np.float64)
+    # Extend both skeleton ends along their local tangent to the mask edge.
+    skeleton_path, _ = _extract_spine(mask)
+    tip_a = _extend_tip(mask, skeleton_path)
+    tip_b = _extend_tip(mask, skeleton_path[::-1])
     tips = (tip_a, tip_b)
 
     # Resample the skeleton centreline to uniform arc length, then smooth.
-    spine = _resample_uniform(skeleton_path)
+    spine = _resample_uniform(np.vstack([tip_a, skeleton_path, tip_b]))
     spine = _smooth_spine(spine, tip_a, tip_b)
 
     # Curvature via tip-to-tip chord.
@@ -206,71 +283,6 @@ def analyze_mask(mask: np.ndarray, roi_bgr: np.ndarray | None = None) -> Cucumbe
     return results
 
 
-def plot_step_by_step(metrics: CucumberMetrics, save_path: Path | None = None):
-    """4-panel storyboard visualizing the physical analysis sequence."""
-    # Imported lazily so headless/analysis-only runs don't pay for pyplot.
-    import matplotlib.pyplot as plt
-
-    fig, axes = plt.subplots(1, 4, figsize=(20, 5))
-
-    rgb = cv2.cvtColor(metrics.original_bgr, cv2.COLOR_BGR2RGB)
-    ep_a, ep_b = metrics.endpoints
-
-    # Panel 1: Original Crop
-    axes[0].imshow(rgb)
-    axes[0].set_title("1. Original ROI")
-    axes[0].axis("off")
-
-    # Panel 2: Binary Mask
-    axes[1].imshow(metrics.mask, cmap="gray")
-    axes[1].set_title("2. Solid Mask")
-    axes[1].axis("off")
-
-    # Panel 3: Skeletonization Graph
-    axes[2].imshow(metrics.mask, cmap="gray", alpha=0.3)
-    skel_y, skel_x = np.where(metrics.full_skeleton)
-    axes[2].scatter(skel_x, skel_y, c="blue", s=2, label="Discarded Branches")
-    axes[2].plot(metrics.skeleton_path[:, 1], metrics.skeleton_path[:, 0],
-                 "y-", linewidth=1.5, label="Skeleton Spine")
-    axes[2].plot(metrics.path[:, 1], metrics.path[:, 0],
-                 "r-", linewidth=2, label="Tip-to-Tip Spine")
-    tip_a, tip_b = metrics.tips
-    axes[2].plot([tip_a[1], tip_b[1]], [tip_a[0], tip_b[0]],
-                 "go", markersize=8, label="Tips")
-    axes[2].set_title("3. Skeleton Path Extraction")
-    axes[2].legend(loc="lower right", fontsize=8)
-    axes[2].axis("off")
-
-    # Panel 4: RMS Deviation Analysis
-    axes[3].imshow(rgb, alpha=0.6)
-    axes[3].plot([ep_a[1], ep_b[1]], [ep_a[0], ep_b[0]], "--", color="gray",
-                 linewidth=1.5, label="Tip-to-tip Chord")
-    axes[3].plot(metrics.path[:, 1], metrics.path[:, 0],
-                 "r-", linewidth=2, label="Spine")
-    sc = axes[3].scatter(metrics.path[:, 1], metrics.path[:, 0],
-                         c=np.abs(metrics.perp_distances), cmap="hot", s=8)
-    plt.colorbar(sc, ax=axes[3], fraction=0.046, label="|deviation| (px)")
-    axes[3].plot([tip_a[1], tip_b[1]], [tip_a[0], tip_b[0]],
-                 "go", markersize=8, label="Tips")
-
-    axes[3].set_title(
-        f"4. Spine L={metrics.spine_length:.0f}px | RMS/L={metrics.ratio*100:.2f}%")
-    axes[3].axis("off")
-
-    fig.suptitle(
-        f"Grade: {metrics.category.replace('_', ' ')} | Straightness: {metrics.straightness:.3f} "
-        f"| RMS: {metrics.rms:.1f}px | Length: {metrics.spine_length:.1f}px",
-        fontsize=14, fontweight="bold",
-    )
-    fig.tight_layout()
-
-    if save_path:
-        fig.savefig(save_path, dpi=150, bbox_inches="tight")
-        plt.close(fig)
-        return None
-    return fig
-
-
 def plot_curvature_summary(
     metrics: CucumberMetrics,
     original: np.ndarray | None = None,
@@ -299,7 +311,7 @@ def plot_curvature_summary(
     ax.plot([tip_a[1], tip_b[1]], [tip_a[0], tip_b[0]], "go", markersize=8, label="Tips")
     ax.set_title(
         f"{metrics.category.replace('_', ' ')}  L={metrics.spine_length:.0f}px  "
-        f"RMS/L={metrics.ratio * 100:.2f}%")
+        f"RMS/chord={metrics.ratio * 100:.2f}%")
     ax.axis("off")
     fig.tight_layout()
     return fig
@@ -324,7 +336,7 @@ if __name__ == "__main__":
                     mask = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY) > 127
                     roi_bgr = roi
                 result = analyze_mask(mask, roi_bgr)
-                fig = plot_step_by_step(result)
+                fig = plot_curvature_summary(result)
                 plt.show()
                 plt.close(fig)
             except Exception as e:

@@ -1,5 +1,8 @@
 # Module 2 — How to Run (Week 1–2: camera, perception, analysis/grade)
 
+> On the `optimize` branch, use [OPTIMIZE_ETHERNET.md](OPTIMIZE_ETHERNET.md) for the current Jetson/laptop split, build steps, frame-rate controls, and measurement procedure.
+
+
 Everything here lives in `Module_2/ros2_ws`. This workspace only *consumes* the
 Orbbec camera driver; it does not contain it. The physical arm stack lives in
 `cocoabot_ws` (read-only) and is not needed for Week 1 (vision only).

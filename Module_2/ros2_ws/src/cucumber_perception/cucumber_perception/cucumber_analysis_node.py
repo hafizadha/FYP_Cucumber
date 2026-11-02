@@ -144,7 +144,7 @@ class CucumberAnalysisNode(Node):
         # incomplete_analysis flag) instead of crashing at startup.
         ensure_module1_on_path()
 
-        # Headless-safe plotting for saved curvature storyboards (must precede
+        # Headless-safe plotting for saved curvature summaries (must precede
         # the curvature_analysis import, which pulls in matplotlib.pyplot).
         try:
             import matplotlib
@@ -156,8 +156,8 @@ class CucumberAnalysisNode(Node):
         self._assign_grade = self._import_attr("grading", "assign_grade")
         self._grade_cucumber = self._import_attr("color_analysis", "grade_cucumber")
         self._analyze_mask = self._import_attr("curvature_analysis", "analyze_mask")
-        self._plot_step_by_step = self._import_attr(
-            "curvature_analysis", "plot_step_by_step"
+        self._plot_curvature_summary = self._import_attr(
+            "curvature_analysis", "plot_curvature_summary"
         )
         self._color_overlay = self._import_attr(
             "color_analysis", "color_zone_overlay_bgr"
@@ -462,8 +462,11 @@ class CucumberAnalysisNode(Node):
 
         header = msg.header
         conf = float(msg.confidence)
-        crop_bgr = np.ascontiguousarray(roi[:, :, :3])
-        crop_mask = roi[:, :, 3] > 0
+        roi_bgra = np.ascontiguousarray(roi)
+        roi_bgr = np.ascontiguousarray(roi_bgra[:, :, :3])
+        crop_mask = roi_bgra[:, :, 3] > 0
+        roi_masked_bgr = roi_bgr.copy()
+        roi_masked_bgr[~crop_mask] = 0
 
         curv_metrics = None
         curv_cat = "UNKNOWN"
@@ -473,7 +476,9 @@ class CucumberAnalysisNode(Node):
             self.get_logger().warn("Curvature analysis unavailable; set UNKNOWN.")
         else:
             try:
-                curv_metrics = self._analyze_mask(crop_mask, roi_bgr=crop_bgr)
+                curv_metrics = self._analyze_mask(
+                    crop_mask, roi_bgr=roi_masked_bgr
+                )
                 curv_cat = curv_metrics.category
                 curv_ratio = float(curv_metrics.ratio)
                 spine_len = float(curv_metrics.spine_length)
@@ -486,7 +491,7 @@ class CucumberAnalysisNode(Node):
             self.get_logger().warn("Colour analysis unavailable; set UNKNOWN.")
         else:
             try:
-                color = self._grade_cucumber(np.ascontiguousarray(roi))
+                color = self._grade_cucumber(roi_bgra)
                 color_grade = color["grade"]
                 green_pct = float(color["green_pct"])
                 yellow_pct = float(color["yellow_pct"])
@@ -500,13 +505,13 @@ class CucumberAnalysisNode(Node):
         defect_model = self._ensure_defect_model()
         if defect_model is not None:
             defects = self._analyze_defects(
-                crop_bgr, crop_mask, defect_model,
+                roi_masked_bgr, crop_mask, defect_model,
                 include_vis=self._save_images,
             )
             defects_cat = defects["category"]
             rot_pct = float(defects["rot_pct"])
             scar_pct = float(defects["scar_pct"])
-            defect_vis = defects.get("vis")
+            defect_vis = defects.get("vis") if defects_cat != "NONE" else None
             self._defect_model_last_used = time.monotonic()
         else:
             defects_cat = "UNKNOWN"
@@ -530,8 +535,8 @@ class CucumberAnalysisNode(Node):
 
         self._save_outputs(
             instance_id=msg.instance_id,
-            roi=roi,
-            crop_bgr=crop_bgr,
+            roi_bgra=roi_bgra,
+            roi_masked_bgr=roi_masked_bgr,
             crop_mask=crop_mask,
             curv_metrics=curv_metrics,
             defect_vis=defect_vis,
@@ -567,26 +572,52 @@ class CucumberAnalysisNode(Node):
             out_dir = self._output_dir / instance_id
             out_dir.mkdir(parents=True, exist_ok=True)
 
-            roi = fields["roi"]
-            crop_bgr = fields["crop_bgr"]
-            cv2.imwrite(str(out_dir / "roi.png"), crop_bgr)
+            roi_bgra = fields["roi_bgra"]
+            roi_masked_bgr = fields["roi_masked_bgr"]
+            crop_mask = fields["crop_mask"]
+            alpha = crop_mask.astype(np.uint8) * 255
+            cv2.imwrite(str(out_dir / "roi.png"), roi_bgra)
 
             curv_metrics = fields["curv_metrics"]
-            if curv_metrics is not None and self._plot_step_by_step is not None:
-                self._plot_step_by_step(
-                    curv_metrics, save_path=out_dir / "curvature.png"
-                )
+            if (
+                curv_metrics is not None
+                and self._plot_curvature_summary is not None
+            ):
+                try:
+                    import matplotlib.pyplot as plt
+
+                    fig = self._plot_curvature_summary(
+                        curv_metrics, original=roi_masked_bgr
+                    )
+                    fig.savefig(
+                        str(out_dir / "curvature.png"),
+                        dpi=150,
+                        bbox_inches="tight",
+                    )
+                    plt.close(fig)
+                except Exception as exc:  # noqa: BLE001
+                    self.get_logger().warn(
+                        f"Curvature summary save failed: {exc}"
+                    )
 
             if self._color_overlay is not None:
                 try:
-                    overlay = self._color_overlay(np.ascontiguousarray(roi))
-                    cv2.imwrite(str(out_dir / "colour_zones.png"), overlay)
+                    overlay = self._color_overlay(np.ascontiguousarray(roi_bgra))
+                    overlay_bgra = cv2.cvtColor(overlay, cv2.COLOR_BGR2BGRA)
+                    overlay_bgra[:, :, 3] = alpha
+                    cv2.imwrite(
+                        str(out_dir / "colour_zones.png"), overlay_bgra
+                    )
                 except Exception as exc:  # noqa: BLE001
                     self.get_logger().warn(f"Colour overlay save failed: {exc}")
 
             defect_vis = fields["defect_vis"]
             if defect_vis is not None:
-                cv2.imwrite(str(out_dir / "defects.png"), defect_vis)
+                defect_bgra = cv2.cvtColor(
+                    np.asarray(defect_vis), cv2.COLOR_BGR2BGRA
+                )
+                defect_bgra[:, :, 3] = alpha
+                cv2.imwrite(str(out_dir / "defects.png"), defect_bgra)
 
             def _fmt(v):
                 return "nan" if isinstance(v, float) and math.isnan(v) else v

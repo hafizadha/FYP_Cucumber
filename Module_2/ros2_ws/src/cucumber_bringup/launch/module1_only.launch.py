@@ -111,7 +111,7 @@ def generate_launch_description() -> LaunchDescription:
             "with_dashboard", default_value="false",
             description=(
                 "Run dashboard_bridge (REST :8000 + WS :8765) for the laptop "
-                "dashboard. Also enables publish_vis so a live frame exists."
+                "dashboard. Also enables publish_vis for annotated snapshots."
             ),
         ),
         DeclareLaunchArgument("dashboard_http_port", default_value="8000"),
@@ -122,7 +122,7 @@ def generate_launch_description() -> LaunchDescription:
         ),
         DeclareLaunchArgument(
             "publish_vis", default_value=LaunchConfiguration("with_dashboard"),
-            description="Publish annotated /cucumber/vis_frame (default: on with dashboard).",
+            description="Publish annotated /cucumber/vis_frame for record snapshots (default: on with dashboard).",
         ),
     ]
 

@@ -37,9 +37,14 @@ def generate_launch_description() -> LaunchDescription:
 
     args = [
         DeclareLaunchArgument("camera_name", default_value="camera"),
-        DeclareLaunchArgument("weights", default_value=""),
-        DeclareLaunchArgument("conf", default_value="0.8"),
-        DeclareLaunchArgument("process_rate_hz", default_value="10.0"),
+        DeclareLaunchArgument(
+            "forward_color", default_value="true",
+            description="Forward original colour pixels to the laptop at a bounded rate.",
+        ),
+        DeclareLaunchArgument("forward_color_rate_hz", default_value="15.0"),
+        DeclareLaunchArgument(
+            "forward_color_topic", default_value="/cucumber/inference/image_raw",
+        ),
         DeclareLaunchArgument("depth_registration", default_value="true"),
         # Depth back-projection is unused by the demo (pick is hardcoded).
         DeclareLaunchArgument("run_depth", default_value="false"),
@@ -57,24 +62,6 @@ def generate_launch_description() -> LaunchDescription:
                 "Drive the real bus servos from /joint_states (ros_robot_controller "
                 "+ robot_arm_controller). Default true so the physical arm moves."
             ),
-        ),
-        # ── dashboard telemetry (REST + WebSocket) ───────────────────────────
-        DeclareLaunchArgument(
-            "with_dashboard", default_value="true",
-            description=(
-                "Run dashboard_bridge (REST :8000 + WS :8765) for the laptop "
-                "dashboard. Also enables publish_vis so a live frame exists."
-            ),
-        ),
-        DeclareLaunchArgument("dashboard_http_port", default_value="8000"),
-        DeclareLaunchArgument("dashboard_ws_port", default_value="8765"),
-        DeclareLaunchArgument(
-            "dashboard_public_host", default_value="",
-            description="Robot IP used in image URLs (empty => auto-detect).",
-        ),
-        DeclareLaunchArgument(
-            "publish_vis", default_value=LaunchConfiguration("with_dashboard"),
-            description="Publish annotated /cucumber/vis_frame (default: on with dashboard).",
         ),
     ]
 
@@ -102,15 +89,30 @@ def generate_launch_description() -> LaunchDescription:
             "camera_info_topic": [
                 "/", LaunchConfiguration("camera_name"), "/color/camera_info"
             ],
-            "weights": LaunchConfiguration("weights"),
-            "conf": LaunchConfiguration("conf"),
-            "process_rate_hz": LaunchConfiguration("process_rate_hz"),
+            # Split: seg + analysis run on the laptop. The robot keeps camera,
+            # depth (local TF), arm/control and hardware only.
+            "run_seg": "false",
+            "run_analysis": "false",
             "run_depth": LaunchConfiguration("run_depth"),
-            "publish_vis": LaunchConfiguration("publish_vis"),
         }.items(),
     )
 
-    actions = args + [camera, perception]
+    color_forward = Node(
+        package="cucumber_perception",
+        executable="color_forward_node",
+        name="color_forward_node",
+        output="screen",
+        parameters=[{
+            "input_topic": ["/", LaunchConfiguration("camera_name"), "/color/image_raw"],
+            "output_topic": LaunchConfiguration("forward_color_topic"),
+            "rate_hz": ParameterValue(
+                LaunchConfiguration("forward_color_rate_hz"), value_type=float
+            ),
+        }],
+        condition=IfCondition(LaunchConfiguration("forward_color")),
+    )
+
+    actions = args + [camera, perception, color_forward]
 
     # ── cocoabot arm bringup (optional; provides the JTC controllers) ──────────
     arm_available = True
@@ -209,41 +211,5 @@ def generate_launch_description() -> LaunchDescription:
         }],
     )
     actions.append(system_ready)
-
-    # ── dashboard telemetry bridge (optional) ────────────────────────────────
-    try:
-        telemetry_share = get_package_share_directory("cucumber_telemetry")
-        telemetry_available = True
-    except Exception:  # noqa: BLE001
-        telemetry_available = False
-        print(
-            "[demo] cucumber_telemetry not found; dashboard_bridge "
-            "skipped. Build/source ros2_ws to enable with_dashboard."
-        )
-
-    if telemetry_available:
-        telemetry_params = os.path.join(telemetry_share, "config", "telemetry.yaml")
-        dashboard_bridge = Node(
-            package="cucumber_telemetry",
-            executable="dashboard_bridge",
-            name="dashboard_bridge",
-            output="screen",
-            parameters=[
-                telemetry_params,
-                {
-                    "http_port": ParameterValue(
-                        LaunchConfiguration("dashboard_http_port"), value_type=int
-                    ),
-                    "ws_port": ParameterValue(
-                        LaunchConfiguration("dashboard_ws_port"), value_type=int
-                    ),
-                    "public_host": ParameterValue(
-                        LaunchConfiguration("dashboard_public_host"), value_type=str
-                    ),
-                },
-            ],
-            condition=IfCondition(LaunchConfiguration("with_dashboard")),
-        )
-        actions.append(dashboard_bridge)
 
     return LaunchDescription(actions)

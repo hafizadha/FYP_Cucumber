@@ -9,18 +9,23 @@ in its ``src/api/client.ts``:
           GET  /records/{id}         -> CucumberRecord | 404
           GET  /settings/thresholds  -> ThresholdSettings
           PUT  /settings/thresholds  -> persist to Module_1/config.yaml
-          GET  /media/live.jpg       -> latest annotated camera frame (JPEG)
+          GET  /media/live.jpg       -> latest raw camera frame (JPEG)
+          GET  /media/records/{id}/{kind}
+                                     -> record image BLOB (from SQLite)
     WS    /live                      -> {type: connect|disconnect|frame|grade|arm}
 
 The bridge subscribes to the grading topics, buffers each cucumber's sub-results
-by ``instance_id``, and on ``GradeResult`` assembles one ``CucumberRecord`` and
-pushes it to every connected dashboard. Over the direct Ethernet link the laptop
-browser points ``apiBaseUrl`` at ``http://<robot-ip>:8000`` and ``wsUrl`` at
+by ``instance_id``, and on ``GradeResult`` assembles one ``CucumberRecord``,
+persists it (plus image BLOBs) in SQLite, and pushes it to every connected
+dashboard. Over the direct Ethernet link the laptop browser points
+``apiBaseUrl`` at ``http://<robot-ip>:8000`` and ``wsUrl`` at
 ``ws://<robot-ip>:8765/live`` (ports configurable).
 
 Design notes:
-* Never blocks the sort pipeline: ROS callbacks only touch in-process state and
-  schedule WebSocket sends; uvicorn runs on background threads.
+* Records and images are persisted by :class:`RecordStore`; the REST API never
+  serves the analysis/snapshot directories directly.
+* Never blocks the sort pipeline: ROS callbacks only touch short-lived SQLite
+  transactions and schedule WebSocket sends; uvicorn runs on background threads.
 * If the laptop is absent the bridge just buffers/churns; grading is unaffected.
 * ``armStatus`` is derived by observation (``/cucumber/scan_enable`` + grade
   timing), so no change to ``sort_controller`` is needed.
@@ -28,11 +33,10 @@ Design notes:
 from __future__ import annotations
 
 import asyncio
-import json
+import mimetypes
 import socket
 import threading
 import time
-from collections import OrderedDict
 from pathlib import Path
 
 import cv2
@@ -41,7 +45,6 @@ import rclpy
 import uvicorn
 from fastapi import FastAPI, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
@@ -63,6 +66,7 @@ from cucumber_telemetry.records import (
     build_record,
     iso_from_stamp,
 )
+from cucumber_telemetry.storage import RecordStore
 from cucumber_telemetry.thresholds import load_thresholds, save_thresholds
 
 
@@ -125,7 +129,7 @@ class DashboardBridge(Node):
         self.declare_parameter("detection_stale_s", 2.0)
 
         # ── topics ────────────────────────────────────────────────────────────
-        self.declare_parameter("frame_topic", "/cucumber/vis_frame")
+        self.declare_parameter("live_frame_topic", "/camera/color/image_raw")
         self.declare_parameter("detections_topic", "/cucumber/detections")
         self.declare_parameter("grade_topic", "/cucumber/grade_result")
         self.declare_parameter("curvature_topic", "/cucumber/curvature_result")
@@ -136,7 +140,8 @@ class DashboardBridge(Node):
         # ── storage ───────────────────────────────────────────────────────────
         # Empty => resolve under the repository (Module_2/output/...).
         self.declare_parameter("analysis_output_dir", "")
-        self.declare_parameter("snapshots_dir", "")
+        # Empty => <repo>/Module_2/output/cucumber.db.
+        self.declare_parameter("database_path", "")
         self.declare_parameter("config_path", "")
         self.declare_parameter("record_id_prefix", "cuke")
 
@@ -172,28 +177,30 @@ class DashboardBridge(Node):
             if out_dir
             else (repo / "Module_2" / "output" / "grading" if repo else Path.home() / "cucumber_grading_output")
         )
-        snap_dir = str(self.get_parameter("snapshots_dir").value).strip()
-        self._snapshots_dir = (
-            Path(snap_dir).expanduser()
-            if snap_dir
-            else (self._analysis_dir.parent / "dashboard_snapshots" if repo else Path.home() / "cucumber_dashboard_snapshots")
+        db_path = str(self.get_parameter("database_path").value).strip()
+        self._db_path = (
+            Path(db_path).expanduser()
+            if db_path
+            else (
+                repo / "Module_2" / "output" / "cucumber.db"
+                if repo
+                else Path.home() / "cucumber_dashboard.db"
+            )
         )
-        self._snapshots_dir.mkdir(parents=True, exist_ok=True)
+        self._store = RecordStore(self._db_path)
 
         # ── state ─────────────────────────────────────────────────────────────
         self._lock = threading.Lock()
-        self._records: "OrderedDict[str, dict]" = OrderedDict()
         self._curv: dict[str, dict] = {}
         self._colour: dict[str, dict] = {}
         self._defect: dict[str, dict] = {}
-        self._latest_frame: np.ndarray | None = None
-        self._frame_seq = 0
+        self._live_frame: np.ndarray | None = None
+        self._live_frame_seq = 0
         self._live_jpeg: bytes | None = None
         self._live_jpeg_seq = -1
         self._arm_status = ARM_IDLE
         self._instance_ids: list[str] = []
         self._last_detection = 0.0
-        self._counter = 0
         self._last_frame_broadcast = 0.0
         # NOTE: do not name this ``_clients`` — rclpy.node.Node owns that name
         # for its service clients and the executor would iterate our dicts.
@@ -203,8 +210,8 @@ class DashboardBridge(Node):
 
         # ── subscriptions ─────────────────────────────────────────────────────
         self.create_subscription(
-            Image, str(self.get_parameter("frame_topic").value),
-            self._on_frame, qos_profile_sensor_data,
+            Image, str(self.get_parameter("live_frame_topic").value),
+            self._on_live_frame, qos_profile_sensor_data,
         )
         self.create_subscription(
             CucumberDetection, str(self.get_parameter("detections_topic").value),
@@ -247,21 +254,23 @@ class DashboardBridge(Node):
 
     # ── ROS callbacks ─────────────────────────────────────────────────────────
 
-    def _on_frame(self, msg: Image) -> None:
+    def _on_live_frame(self, msg: Image) -> None:
+        now = time.monotonic()
+        # Throttle before allocating/converting the full image, not just the
+        # WebSocket event. The cached JPEG then stays valid between previews.
+        with self._lock:
+            if now - self._last_frame_broadcast < self._frame_period:
+                return
         frame = _imgmsg_to_bgr(msg)
         if frame is None:
             return
-        now = time.monotonic()
         with self._lock:
-            self._latest_frame = frame
-            self._frame_seq += 1
-            seq = self._frame_seq
-            due = (now - self._last_frame_broadcast) >= self._frame_period
-            if due:
-                self._last_frame_broadcast = now
-                ids = list(self._instance_ids)
-        if due:
-            self._broadcast({"type": "frame", "frame": {"url": self._live_url(seq), "instanceIds": ids}})
+            self._live_frame = frame
+            self._live_frame_seq += 1
+            seq = self._live_frame_seq
+            self._last_frame_broadcast = now
+            ids = list(self._instance_ids)
+        self._broadcast({"type": "frame", "frame": {"url": self._live_url(seq), "instanceIds": ids}})
 
     def _on_detection(self, msg: CucumberDetection) -> None:
         with self._lock:
@@ -303,17 +312,15 @@ class DashboardBridge(Node):
             curvature = self._curv.get(iid)
             colour = self._colour.get(iid)
             defects = self._defect.get(iid)
-            frame = self._latest_frame
-            self._counter += 1
-            record_id = f"{self._id_prefix}_{self._counter:04d}"
 
+        record_id = self._store.next_record_id(self._id_prefix)
         pick = {
             "x": float(msg.pick_xyz.x),
             "y": float(msg.pick_xyz.y),
             "z": float(msg.pick_xyz.z),
             "angle_rad": float(msg.pick_angle_rad),
         }
-        images = self._build_images(iid, record_id, frame)
+        images, image_blobs = self._collect_images(iid, record_id)
         record = build_record(
             record_id=record_id,
             timestamp=iso_from_stamp(stamp.sec, stamp.nanosec),
@@ -327,11 +334,9 @@ class DashboardBridge(Node):
             arm_status=ARM_GRADING,
             images=images,
         )
+        self._store.add_record(record, image_blobs)
 
         with self._lock:
-            self._records[record_id] = record
-            while len(self._records) > self._history_max:
-                self._records.popitem(last=False)
             # Bound the per-instance caches too.
             for cache in (self._curv, self._colour, self._defect):
                 while len(cache) > self._history_max:
@@ -360,21 +365,10 @@ class DashboardBridge(Node):
     def _live_url(self, seq: int) -> str:
         return f"{self._public_base()}/media/live.jpg?v={seq}"
 
-    def _build_images(self, iid: str, record_id: str, frame: np.ndarray | None) -> dict:
-        images: dict[str, str] = {}
-        base = self._public_base()
-
-        # Annotated full frame captured at grade time.
-        if frame is not None:
-            snap = self._snapshots_dir / f"{record_id}_annotated.jpg"
-            try:
-                cv2.imwrite(
-                    str(snap), frame,
-                    [int(cv2.IMWRITE_JPEG_QUALITY), self._jpeg_quality],
-                )
-                images["annotated"] = f"{base}/media/snapshots/{snap.name}"
-            except Exception as exc:  # noqa: BLE001
-                self.get_logger().warn(f"snapshot write failed: {exc}")
+    def _collect_images(
+        self, iid: str, record_id: str
+    ) -> tuple[dict[str, str], dict[str, tuple[bytes, str]]]:
+        blobs: dict[str, tuple[bytes, str]] = {}
 
         # Module 1 analysis PNGs written by cucumber_analysis_node.
         inst_dir = self._analysis_dir / iid
@@ -382,10 +376,22 @@ class DashboardBridge(Node):
             ("roi", "roi.png"),
             ("colorOverlay", "colour_zones.png"),
             ("curvatureOverlay", "curvature.png"),
+            ("defects", "defects.png"),
         ):
-            if (inst_dir / fname).is_file():
-                images[key] = f"{base}/media/analysis/{iid}/{fname}"
-        return images
+            path = inst_dir / fname
+            if not path.is_file():
+                continue
+            try:
+                mime_type = mimetypes.guess_type(fname)[0] or "image/png"
+                blobs[key] = (path.read_bytes(), mime_type)
+            except OSError as exc:
+                self.get_logger().warn(f"image read failed for {path}: {exc}")
+
+        base = self._public_base()
+        images = {
+            kind: f"{base}/media/records/{record_id}/{kind}" for kind in blobs
+        }
+        return images, blobs
 
     def _set_arm(self, status: str) -> None:
         with self._lock:
@@ -408,22 +414,22 @@ class DashboardBridge(Node):
         @app.get("/health")
         def health() -> dict:
             with self._lock:
-                return {
-                    "ok": True,
-                    "records": len(self._records),
-                    "clients": len(self._ws_clients),
-                    "armStatus": self._arm_status,
-                }
+                arm_status = self._arm_status
+                clients = len(self._ws_clients)
+            return {
+                "ok": True,
+                "records": self._store.count(),
+                "clients": clients,
+                "armStatus": arm_status,
+            }
 
         @app.get("/records")
         def list_records() -> list:
-            with self._lock:
-                return list(reversed(self._records.values()))
+            return self._store.list_records(self._history_max, self._public_base())
 
         @app.get("/records/{record_id}")
         def get_record(record_id: str):
-            with self._lock:
-                rec = self._records.get(record_id)
+            rec = self._store.get_record(record_id, self._public_base())
             if rec is None:
                 return Response(status_code=404)
             return rec
@@ -445,8 +451,8 @@ class DashboardBridge(Node):
         @app.get("/media/live.jpg")
         def live_frame() -> Response:
             with self._lock:
-                seq = self._frame_seq
-                frame = self._latest_frame
+                seq = self._live_frame_seq
+                frame = self._live_frame
                 cached = self._live_jpeg
                 cached_seq = self._live_jpeg_seq
             if frame is None:
@@ -470,16 +476,17 @@ class DashboardBridge(Node):
                 headers={"Cache-Control": "no-store"},
             )
 
-        app.mount(
-            "/media/analysis",
-            StaticFiles(directory=str(self._analysis_dir), check_dir=False),
-            name="analysis",
-        )
-        app.mount(
-            "/media/snapshots",
-            StaticFiles(directory=str(self._snapshots_dir), check_dir=False),
-            name="snapshots",
-        )
+        @app.get("/media/records/{record_id}/{kind}")
+        def record_image(record_id: str, kind: str) -> Response:
+            image = self._store.get_image(record_id, kind)
+            if image is None:
+                return Response(status_code=404)
+            data, mime_type = image
+            return Response(
+                content=data,
+                media_type=mime_type,
+                headers={"Cache-Control": "public, max-age=31536000, immutable"},
+            )
 
         @app.websocket("/live")
         async def live(ws: WebSocket) -> None:
@@ -489,11 +496,11 @@ class DashboardBridge(Node):
             self._add_client(client)
             try:
                 await ws.send_json({"type": "connect"})
+                latest = self._store.latest_record(self._public_base())
                 with self._lock:
                     status = self._arm_status
-                    latest = next(reversed(self._records.values()), None)
-                    seq = self._frame_seq
-                    has_frame = self._latest_frame is not None
+                    seq = self._live_frame_seq
+                    has_frame = self._live_frame is not None
                 await ws.send_json({"type": "arm", "status": status})
                 if has_frame:
                     await ws.send_json(

@@ -32,9 +32,21 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("imgsz", default_value="1024"),
         DeclareLaunchArgument("process_rate_hz", default_value="10.0"),
         DeclareLaunchArgument("device", default_value=""),
+        DeclareLaunchArgument("vis_rate_hz", default_value="5.0"),
+        DeclareLaunchArgument(
+            "defect_model_idle_unload_s", default_value="30.0",
+            description="0 keeps the defect model resident (use on the laptop).",
+        ),
         DeclareLaunchArgument(
             "publish_vis", default_value="false",
             description="Publish annotated /cucumber/vis_frame (needed by the dashboard live feed).",
+        ),
+        DeclareLaunchArgument(
+            "run_seg", default_value="true",
+            description=(
+                "Run the YOLO segmentation node. Set false on the robot when "
+                "the seg node runs on the laptop instead."
+            ),
         ),
         DeclareLaunchArgument(
             "run_analysis", default_value="true",
@@ -84,11 +96,15 @@ def generate_launch_description() -> LaunchDescription:
                 "imgsz": LaunchConfiguration("imgsz"),
                 "process_rate_hz": LaunchConfiguration("process_rate_hz"),
                 "device": LaunchConfiguration("device"),
+                "vis_rate_hz": ParameterValue(
+                    LaunchConfiguration("vis_rate_hz"), value_type=float
+                ),
                 "publish_vis": ParameterValue(
                     LaunchConfiguration("publish_vis"), value_type=bool
                 ),
             },
         ],
+        condition=IfCondition(LaunchConfiguration("run_seg")),
     )
 
     analysis = Node(
@@ -113,6 +129,9 @@ def generate_launch_description() -> LaunchDescription:
                 ),
                 "save_output_images": ParameterValue(
                     LaunchConfiguration("save_output_images"), value_type=bool
+                ),
+                "defect_model_idle_unload_s": ParameterValue(
+                    LaunchConfiguration("defect_model_idle_unload_s"), value_type=float
                 ),
                 "output_dir": ParameterValue(
                     LaunchConfiguration("output_dir"), value_type=str

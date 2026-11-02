@@ -121,9 +121,13 @@ class CucumberDepthNode(Node):
         self.create_subscription(
             Image, self._depth_topic, self._on_depth, qos_profile_sensor_data
         )
-        self.create_subscription(
-            Image, self._color_topic, self._on_color, qos_profile_sensor_data
-        )
+        # Colour is only needed to render the optional depth overlay. Skipping
+        # the subscription avoids a 30 Hz BGR conversion on the robot when the
+        # dashboard consumes /cucumber/vis_frame from the seg node instead.
+        if self._publish_vis or self._show_window:
+            self.create_subscription(
+                Image, self._color_topic, self._on_color, qos_profile_sensor_data
+            )
         self.create_subscription(
             CucumberDetection, self._detections_topic, self._on_detection, 10
         )

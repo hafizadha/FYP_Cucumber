@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Laptop side: YOLO seg + grading analysis. The robot runs everything else.
+#
+#   ./scripts/run_laptop_perception.sh
+#   ./scripts/run_laptop_perception.sh color_topic:=/camera/color/image_raw
+#   CUCUMBER_DEVICE=cpu ./scripts/run_laptop_perception.sh
+# Stop an old launch with Ctrl+C before starting another.
+#
+# The dashboard is separate; run it yourself on this laptop with:
+#   ros2 run cucumber_telemetry dashboard_bridge --ros-args \
+#     -p live_frame_topic:=/cucumber/vis_frame -p public_host:=127.0.0.1
+#
+# ORBBEC_WS and COCOABOT_WS are robot-only and are NOT sourced here.
+
+set -e
+
+WS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+source /opt/ros/humble/setup.bash
+source "${WS_DIR}/install/setup.bash"
+
+echo "[laptop] ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0} RMW=${RMW_IMPLEMENTATION:-default}"
+exec ros2 launch cucumber_perception perception.launch.py \
+  color_topic:=/cucumber/inference/image_raw \
+  run_seg:=true \
+  run_analysis:=true \
+  run_depth:=false \
+  publish_vis:=true \
+  device:="${CUCUMBER_DEVICE:-}" \
+  vis_rate_hz:=5.0 \
+  defect_model_idle_unload_s:=0.0 \
+  process_rate_hz:=15.0 \
+  save_output_images:=true \
+  "$@"
