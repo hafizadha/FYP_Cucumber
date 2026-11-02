@@ -29,8 +29,11 @@ ARGS=("$@")
 
 echo "[run_autonomous] Killing stale robot-side processes..."
 for pat in autonomous_controller demo_controller sort_controller arm_home \
-           cucumber_depth_node orbbec_camera_node robot_arm_controller \
-           ros_robot_controller move_group; do
+           color_forward_node system_ready \
+           cucumber_seg_node cucumber_analysis_node cucumber_depth_node \
+           orbbec_camera_node robot_arm_controller \
+           ros_robot_controller ros2_control_node robot_state_publisher \
+           move_group; do
   pkill -9 -f "${pat}" 2>/dev/null || true
 done
 sleep 1
@@ -46,6 +49,12 @@ else
   echo "[run_autonomous] WARNING: cocoabot_ws not found; arm will be skipped."
 fi
 source "${WS_DIR}/install/setup.bash"
+
+# shellcheck source=scripts/ros_network_env.sh
+source "${WS_DIR}/scripts/ros_network_env.sh"
+
+# Headless robot: MoveIt's move_group launch reads DISPLAY; ensure it exists.
+export DISPLAY="${DISPLAY:-}"
 
 echo "[run_autonomous] Launching cucumber_bringup/autonomous.launch.py..."
 ros2 launch cucumber_bringup autonomous.launch.py "${ARGS[@]}"

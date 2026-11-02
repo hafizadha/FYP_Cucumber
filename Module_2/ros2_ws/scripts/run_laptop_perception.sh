@@ -19,7 +19,10 @@ WS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source /opt/ros/humble/setup.bash
 source "${WS_DIR}/install/setup.bash"
 
-echo "[laptop] ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0} RMW=${RMW_IMPLEMENTATION:-default}"
+# shellcheck source=ros_network_env.sh
+source "${WS_DIR}/scripts/ros_network_env.sh"
+
+echo "[laptop] ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0} RMW=${RMW_IMPLEMENTATION:-default} CYCLONEDDS_URI=${CYCLONEDDS_URI:-unset}"
 exec ros2 launch cucumber_perception perception.launch.py \
   color_topic:=/cucumber/inference/image_raw \
   run_seg:=true \
