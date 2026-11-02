@@ -10,7 +10,7 @@ Loop::
 
     INIT     -> wait /cucumber/system_ready + JTC servers -> move to `scanning`
     SCANNING -> scan_enable=true; wait for a GradeResult (A/B/C, conf >= floor)
-    SORTING  -> scan_enable=false; open -> pick -> close ->
+    SORTING  -> scan_enable=false; open -> pick -> close -> lift ->
                 sort_to_bin_<grade> -> open -> return to `scanning`
              -> SCANNING (next cucumber)
 
@@ -56,6 +56,7 @@ class DemoController(Node):
 
         self.declare_parameter("scanning", [0.0] * 6)
         self.declare_parameter("pick", [0.0] * 6)
+        self.declare_parameter("lift", [0.0] * 6)
         self.declare_parameter("sort_to_bin_a", [0.0] * 6)
         self.declare_parameter("sort_to_bin_b", [0.0] * 6)
         self.declare_parameter("sort_to_bin_c", [0.0] * 6)
@@ -85,6 +86,7 @@ class DemoController(Node):
         self._poses = {
             "scanning": _pose("scanning"),
             "pick": _pose("pick"),
+            "lift": _pose("lift"),
             "sort_to_bin_a": _pose("sort_to_bin_a"),
             "sort_to_bin_b": _pose("sort_to_bin_b"),
             "sort_to_bin_c": _pose("sort_to_bin_c"),
@@ -310,6 +312,7 @@ class DemoController(Node):
             ("open gripper", lambda: self._gripper_to(self._gripper_open, "open")),
             ("pick", lambda: self._arm_to("pick")),
             ("close gripper", lambda: self._gripper_to(self._gripper_close, "close")),
+            ("lift", lambda: self._arm_to("lift")),
             ("sort to bin", lambda: self._arm_to(sort_pose)),
             ("open gripper", lambda: self._gripper_to(self._gripper_open, "open")),
         ]
