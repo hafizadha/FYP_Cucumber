@@ -519,20 +519,10 @@ class CucumberAnalysisNode(Node):
 
         grade, flags = self._assign_grade(curv_cat, color_grade, defects_cat, conf)
 
-        self._publish_curvature(header, msg.instance_id, curv_ratio, spine_len, curv_cat)
-        self._publish_colour(
-            header, msg.instance_id, yellow_pct, green_pct, glare_pct, color_grade
-        )
-        self._publish_defect(
-            header, msg.instance_id, rot_pct, scar_pct, defects_cat
-        )
-        self._publish_grade(header, msg.instance_id, grade, conf, flags)
-
-        self.get_logger().info(
-            "Grade %s (conf %.2f) — curvature=%s colour=%s defects=%s flags=[%s]"
-            % (grade, conf, curv_cat, color_grade, defects_cat, ", ".join(flags))
-        )
-
+        # Write the inspection images *before* publishing GradeResult: the
+        # dashboard bridge reads Module_2/output/grading/<id>/*.png as soon as
+        # it sees the grade, so publishing first races the file writes and the
+        # record ends up with only roi.png (or no image at all).
         self._save_outputs(
             instance_id=msg.instance_id,
             roi_bgra=roi_bgra,
@@ -553,6 +543,20 @@ class CucumberAnalysisNode(Node):
             defects_cat=defects_cat,
             rot_pct=rot_pct,
             scar_pct=scar_pct,
+        )
+
+        self._publish_curvature(header, msg.instance_id, curv_ratio, spine_len, curv_cat)
+        self._publish_colour(
+            header, msg.instance_id, yellow_pct, green_pct, glare_pct, color_grade
+        )
+        self._publish_defect(
+            header, msg.instance_id, rot_pct, scar_pct, defects_cat
+        )
+        self._publish_grade(header, msg.instance_id, grade, conf, flags)
+
+        self.get_logger().info(
+            "Grade %s (conf %.2f) — curvature=%s colour=%s defects=%s flags=[%s]"
+            % (grade, conf, curv_cat, color_grade, defects_cat, ", ".join(flags))
         )
 
     # ── inspection output ─────────────────────────────────────────────────────

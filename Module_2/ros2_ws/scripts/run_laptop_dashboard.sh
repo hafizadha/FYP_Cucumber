@@ -2,6 +2,13 @@
 # Laptop telemetry bridge: consume the laptop preview, never raw robot video.
 set -e
 WS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# Kill stale bridges first. Multiple dashboard_bridge instances share the same
+# SQLite DB and every one of them persists the same GradeResult, which shows up
+# as duplicate records (4x per grade) with the same timestamp.
+pkill -9 -f "cucumber_telemetry.*dashboard_bridge" 2>/dev/null || true
+sleep 0.5
+
 source /opt/ros/humble/setup.bash
 source "${WS_DIR}/install/setup.bash"
 
