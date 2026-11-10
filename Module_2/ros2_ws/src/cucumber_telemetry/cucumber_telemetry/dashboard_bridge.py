@@ -7,6 +7,8 @@ in its ``src/api/client.ts``:
 
     REST  GET  /records              -> list[CucumberRecord] (newest first)
           GET  /records/{id}         -> CucumberRecord | 404
+          DELETE /records/{id}       -> delete record + images
+          GET  /analytics?days=7     -> aggregated grading analytics
           GET  /settings/thresholds  -> ThresholdSettings
           PUT  /settings/thresholds  -> persist to Module_1/config.yaml
           GET  /media/live.jpg       -> latest raw camera frame (JPEG)
@@ -59,6 +61,7 @@ from cucumber_msgs.msg import (
     GradeResult,
 )
 
+from cucumber_telemetry.analytics import compute_analytics
 from cucumber_telemetry.records import (
     ARM_GRADING,
     ARM_IDLE,
@@ -68,6 +71,28 @@ from cucumber_telemetry.records import (
 )
 from cucumber_telemetry.storage import RecordStore
 from cucumber_telemetry.thresholds import load_thresholds, save_thresholds
+
+
+DEFAULT_RAW_FRAME_TOPIC = "/camera/color/image_raw"
+
+
+def _is_raw_image_topic(topic: str) -> bool:
+    """True for an unmodified camera stream, false for inference overlays."""
+    name = topic.rstrip("/").rsplit("/", 1)[-1].lower()
+    return name.endswith("image_raw") and "vis" not in name
+
+
+def _raw_frame_topic(configured: str) -> str:
+    """Live feed is always raw camera pixels, never an annotated preview.
+
+    ``/cucumber/vis_frame`` is rendered inside cucumber_seg_node and therefore
+    freezes whenever YOLO is slow or the scan latch mutes inference. Reject any
+    such topic and fall back to the robot's raw colour stream.
+    """
+    topic = (configured or "").strip()
+    if topic and _is_raw_image_topic(topic):
+        return topic
+    return DEFAULT_RAW_FRAME_TOPIC
 
 
 def _find_repo_root() -> Path | None:
@@ -129,7 +154,7 @@ class DashboardBridge(Node):
         self.declare_parameter("detection_stale_s", 2.0)
 
         # ── topics ────────────────────────────────────────────────────────────
-        self.declare_parameter("live_frame_topic", "/camera/color/image_raw")
+        self.declare_parameter("live_frame_topic", DEFAULT_RAW_FRAME_TOPIC)
         self.declare_parameter("detections_topic", "/cucumber/detections")
         self.declare_parameter("grade_topic", "/cucumber/grade_result")
         self.declare_parameter("curvature_topic", "/cucumber/curvature_result")
@@ -158,6 +183,15 @@ class DashboardBridge(Node):
         self._detection_stale_s = float(self.get_parameter("detection_stale_s").value)
         self._id_prefix = str(self.get_parameter("record_id_prefix").value)
         self._cors = list(self.get_parameter("cors_origins").value)
+
+        configured_topic = str(self.get_parameter("live_frame_topic").value)
+        self._live_frame_topic = _raw_frame_topic(configured_topic)
+        if self._live_frame_topic != configured_topic.strip():
+            self.get_logger().warn(
+                f"live_frame_topic='{configured_topic}' is not a raw camera "
+                f"stream; using '{self._live_frame_topic}' instead. The live "
+                "feed never uses the YOLO-annotated /cucumber/vis_frame."
+            )
 
         repo = _find_repo_root()
         public_host = str(self.get_parameter("public_host").value).strip()
@@ -210,7 +244,7 @@ class DashboardBridge(Node):
 
         # ── subscriptions ─────────────────────────────────────────────────────
         self.create_subscription(
-            Image, str(self.get_parameter("live_frame_topic").value),
+            Image, self._live_frame_topic,
             self._on_live_frame, qos_profile_sensor_data,
         )
         self.create_subscription(
@@ -245,7 +279,8 @@ class DashboardBridge(Node):
         self.get_logger().info(
             f"dashboard_bridge up: REST http://{self._bind_host}:{self._http_port} "
             f"| WS ws://{self._bind_host}:{self._ws_port}/live "
-            f"| public http://{self._public_host}:{self._http_port}"
+            f"| public http://{self._public_host}:{self._http_port} "
+            f"| raw live feed {self._live_frame_topic}"
         )
         if repo is None:
             self.get_logger().warn(
@@ -433,6 +468,17 @@ class DashboardBridge(Node):
             if rec is None:
                 return Response(status_code=404)
             return rec
+
+        @app.delete("/records/{record_id}")
+        def delete_record(record_id: str) -> dict:
+            if not self._store.delete_record(record_id):
+                return Response(status_code=404)
+            self.get_logger().info(f"record deleted: {record_id}")
+            return {"ok": True, "id": record_id}
+
+        @app.get("/analytics")
+        def analytics(days: int = 7) -> dict:
+            return compute_analytics(self._store, days)
 
         @app.get("/settings/thresholds")
         def get_thresholds() -> dict:

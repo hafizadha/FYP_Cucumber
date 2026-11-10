@@ -66,9 +66,11 @@ this optimization. `ROS_LOCALHOST_ONLY` must not be `1` for cross-machine ROS.
    ```bash
    ./scripts/run_laptop_dashboard.sh
    ```
-   This starts telemetry on the laptop and consumes `/cucumber/vis_frame` from
-   laptop perception. It reads the grading images from the same laptop output
-   directory. Do not also start a second bridge on the same ports.
+   This starts telemetry on the laptop and consumes the raw forwarded colour
+   stream `/cucumber/inference/image_raw`, so the live preview does not stall
+   when YOLO inference is slow or scanning is muted. It reads the grading images
+   from the same laptop output directory. Do not also start a second bridge on
+   the same ports.
 4. **Laptop browser:** start the existing dashboard (`npm run dev` in
    `cucumber-dashboard`) and set its API to `http://localhost:8000` and WebSocket
    to `ws://localhost:8765/live` when connecting directly to the ROS bridge.

@@ -8,7 +8,10 @@
 #
 # The dashboard is separate; run it yourself on this laptop with:
 #   ros2 run cucumber_telemetry dashboard_bridge --ros-args \
-#     -p live_frame_topic:=/cucumber/vis_frame -p public_host:=127.0.0.1
+#     -p live_frame_topic:=/cucumber/inference/image_raw -p public_host:=127.0.0.1
+#
+# Use the raw forwarded colour stream for the live feed, not /cucumber/vis_frame:
+# the annotated preview is produced by YOLO and stalls when inference is slow.
 #
 # ORBBEC_WS and COCOABOT_WS are robot-only and are NOT sourced here.
 

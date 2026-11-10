@@ -2,8 +2,16 @@
 """
 Bring up the Orbbec Astra/Gemini camera driver (PLAN.md Week 1).
 
-Wraps ``orbbec_camera``'s ``gemini.launch.xml`` and exposes the arguments that
-matter for the grading pipeline. Expected topics (namespace ``camera_name``):
+Wraps a copy of ``orbbec_camera``'s ``gemini.launch.xml`` and exposes the
+arguments that matter for the grading pipeline. The copy adds ``respawn="true"``
+to the camera node: the Orbbec driver aborts (SIGABRT) while re-initialising
+after a USB disconnect, which kills the whole perception pipeline. Respawn lets
+the camera recover automatically once the USB link is back.
+
+The driver applies auto-exposure at startup but not auto white balance, so this
+file always calls ``set_auto_white_balance`` once the camera is up.
+
+Expected topics (namespace ``camera_name``):
 
   * /camera/color/image_raw
   * /camera/depth/image_raw
@@ -14,15 +22,19 @@ from __future__ import annotations
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import (
+    DeclareLaunchArgument,
+    ExecuteProcess,
+    IncludeLaunchDescription,
+)
 from launch.launch_description_sources import FrontendLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 
 
 def generate_launch_description() -> LaunchDescription:
-    orbbec_share = get_package_share_directory("orbbec_camera")
+    bringup_share = get_package_share_directory("cucumber_bringup")
     camera_xml = PathJoinSubstitution(
-        [orbbec_share, "launch", "gemini.launch.xml"]
+        [bringup_share, "launch", "orbbec_gemini_respawn.launch.xml"]
     )
 
     args = [
@@ -79,4 +91,27 @@ def generate_launch_description() -> LaunchDescription:
         }.items(),
     )
 
-    return LaunchDescription(args + [camera])
+    # The Orbbec driver applies auto-exposure itself but never touches auto
+    # white balance, so a previously disabled AWB persists on the device. Always
+    # turn it back on once the camera node exposes its control service.
+    enable_awb = ExecuteProcess(
+        cmd=[
+            "bash",
+            "-lc",
+            [
+                "svc=/",
+                LaunchConfiguration("camera_name"),
+                "/set_auto_white_balance; "
+                "for _ in $(seq 1 60); do "
+                'if timeout 5 ros2 service call "$svc" std_srvs/srv/SetBool '
+                '"{data: true}" >/dev/null 2>&1; then '
+                'echo "[camera] auto white balance enabled"; exit 0; fi; '
+                "sleep 1; done; "
+                'echo "[camera] could not call $svc; auto white balance unchanged"; '
+                "exit 0",
+            ],
+        ],
+        output="screen",
+    )
+
+    return LaunchDescription(args + [camera, enable_awb])

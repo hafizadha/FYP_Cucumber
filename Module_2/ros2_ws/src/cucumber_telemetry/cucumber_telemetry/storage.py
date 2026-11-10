@@ -236,6 +236,13 @@ class RecordStore:
             ).fetchone()
         return self._row_to_record(row, media_base) if row is not None else None
 
+    def delete_record(self, record_id: str) -> bool:
+        with closing(self._connect()) as conn, conn:
+            cursor = conn.execute(
+                "DELETE FROM records WHERE id = ?", (record_id,)
+            )
+            return cursor.rowcount > 0
+
     def get_image(self, record_id: str, kind: str) -> tuple[bytes, str] | None:
         with closing(self._connect()) as conn:
             row = conn.execute(

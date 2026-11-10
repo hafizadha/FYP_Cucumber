@@ -30,7 +30,10 @@
     detection_stale_s: 2.0
 
     # ── topics ────────────────────────────────────────────────────────────────
-    # Raw camera stream for the live dashboard feed.
+    # Raw camera stream for the live dashboard feed. This must always be an
+    # unmodified camera topic (e.g. /camera/color/image_raw on the robot or
+    # /cucumber/inference/image_raw on the laptop). Annotated preview topics
+    # such as /cucumber/vis_frame are rejected by dashboard_bridge.
     live_frame_topic: /camera/color/image_raw
     detections_topic: /cucumber/detections
     grade_topic: /cucumber/grade_result
