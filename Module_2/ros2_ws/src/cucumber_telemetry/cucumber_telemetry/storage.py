@@ -1,13 +1,6 @@
-"""SQLite persistence for dashboard records and their images.
+"""Store grading records and image bytes in SQLite.
 
-The dashboard talks to ``dashboard_bridge`` over REST + WebSocket. This module
-is the bridge's source of truth: records and image blobs live in one SQLite
-database instead of an in-process ``OrderedDict`` plus a directory tree.
-
-SQLite is used deliberately: it is embedded, transactional, and needs no extra
-service on the robot. Image bytes are stored as BLOBs so the REST API never has
-to expose an analysis/snapshot directory.
-"""
+Each operation uses its own connection. Images are stored as BLOBs."""
 from __future__ import annotations
 
 import json

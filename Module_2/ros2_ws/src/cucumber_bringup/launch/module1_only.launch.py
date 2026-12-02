@@ -106,7 +106,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("sort_confidence_floor", default_value="0.5"),
         DeclareLaunchArgument("sort_constrain_orientation", default_value="true"),
         DeclareLaunchArgument("sort_grasp_roll", default_value="3.14159"),
-        # ── dashboard telemetry (REST + WebSocket) ───────────────────────────
+        # Dashboard telemetry (REST + WebSocket)
         DeclareLaunchArgument(
             "with_dashboard", default_value="false",
             description=(
@@ -164,7 +164,7 @@ def generate_launch_description() -> LaunchDescription:
 
     actions = args + [camera, perception]
 
-    # ── cocoabot arm bringup (optional, from cocoabot_ws) ─────────────────────
+    # Cocoabot arm bringup (optional, from cocoabot_ws)
     try:
         get_package_share_directory("cocoabot_moveit_config")
         arm_available = True
@@ -210,7 +210,7 @@ def generate_launch_description() -> LaunchDescription:
         # arm_home self-gates on /cucumber/system_ready before moving.
         actions += [arm_demo, arm_home]
 
-    # ── real hardware bridge (optional) ──────────────────────────────────────
+    # Real hardware bridge (optional)
     hardware = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(bringup_share, "launch", "hardware.launch.py")
@@ -219,7 +219,7 @@ def generate_launch_description() -> LaunchDescription:
     )
     actions.append(hardware)
 
-    # ── sort_controller (optional, Week 3) ───────────────────────────────────
+    # Sort_controller (optional, Week 3)
     try:
         control_share = get_package_share_directory("cucumber_control")
         control_available = True
@@ -265,7 +265,7 @@ def generate_launch_description() -> LaunchDescription:
         # sort_controller self-gates on /cucumber/system_ready before INIT.
         actions.append(sort_controller)
 
-    # ── startup readiness gate (system_ready) ─────────────────────────────────
+    # Startup readiness gate (system_ready)
     # No motion happens (arm_home, sort_controller, servo bridge) until every
     # required subsystem is up and this node publishes a latched 'true'.
     if control_available:
@@ -294,7 +294,7 @@ def generate_launch_description() -> LaunchDescription:
         )
         actions.append(system_ready)
 
-    # ── dashboard telemetry bridge (optional) ────────────────────────────────
+    # Dashboard telemetry bridge (optional)
     try:
         telemetry_share = get_package_share_directory("cucumber_telemetry")
         telemetry_available = True

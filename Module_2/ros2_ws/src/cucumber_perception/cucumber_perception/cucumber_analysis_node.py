@@ -1,30 +1,8 @@
 #!/usr/bin/env python3
-"""
-cucumber_analysis_node — Week 2 perception (PLAN.md).
+"""Wait for a stable cucumber, then run the shared Module 1 analysis.
 
-Subscribes to the single-instance ``/cucumber/detections`` stream produced by
-``cucumber_seg_node`` and applies the Week 2 pipeline:
-
-  DETECT (upstream) → STABILIZE → CROP (freeze) → ANALYZE → GRADE
-
-* **STABILIZE** — :class:`StabilityGate`: crop only after ``settle_frames``
-  consecutive frames with centroid displacement and mask-area change below
-  ``settle_eps_centroid_px`` / ``settle_eps_area_frac``. Detection loss, a
-  centroid jump, or a settle timeout resets the counter.
-* **CROP** — the detection's ROI carried in the message is frozen and used
-  directly (no re-crop from a live frame), so analysis sees the settled frame.
-* **ANALYZE** — Module 1 reuse (imported, not copied): curvature + colour +
-  defects.
-* **GRADE** — ``assign_grade()`` fusion; publishes ``GradeResult``.
-
-Also publishes the intermediate ``CurvatureResult`` / ``ColourResult`` /
-``DefectResult`` for inspection.
-
-``pick_xyz`` / ``pick_angle_rad`` are left at their zero placeholders — grasp
-computation from depth is Week 3. A grade is latched after publishing and only
-re-armed once the detection has been absent for ``rearm_gap_s`` (models the
-sort_controller scan latch until it exists).
-"""
+Publish curvature, colour, defects, and the final grade. Attach a recent
+base-frame depth point when available; otherwise add the no_grasp flag."""
 from __future__ import annotations
 
 import math
@@ -115,7 +93,7 @@ class CucumberAnalysisNode(Node):
         if timer_rate <= 0.0:
             timer_rate = 10.0
 
-        # ── inspection output (grade-analysis images for review) ──────────────
+        # Inspection output (grade-analysis images for review)
         self._save_images = bool(self.get_parameter("save_output_images").value)
         out_dir = str(self.get_parameter("output_dir").value).strip()
         if out_dir:
@@ -137,7 +115,7 @@ class CucumberAnalysisNode(Node):
             timeout_s=timeout_s,
         )
 
-        # ── Module 1 analysis library (imported, not copied) ──────────────────
+        # Module 1 analysis library (imported, not copied)
         # Imported lazily/fault-tolerantly: curvature needs scikit-image, defects
         # need supervision. When a dependency is missing the node still runs and
         # simply reports that criterion as UNKNOWN (grading adds the
@@ -181,7 +159,7 @@ class CucumberAnalysisNode(Node):
                 "Defect stack will import + load lazily on the first grade."
             )
 
-        # ── state ─────────────────────────────────────────────────────────────
+        # State
         self._latched = False
         self.last_detection = 0.0
         # Freshest depth result: dict(x, y, z, tilt, frame, instance_id, t).
@@ -189,7 +167,7 @@ class CucumberAnalysisNode(Node):
         # Scan latch mirrored from sort_controller.
         self.scan_enabled = True
 
-        # ── ROS I/O ───────────────────────────────────────────────────────────
+        # ROS I/O
         self._curv_pub = self.create_publisher(
             CurvatureResult, "/cucumber/curvature_result", 10
         )
@@ -237,7 +215,7 @@ class CucumberAnalysisNode(Node):
         if self._warm_up_enabled:
             threading.Thread(target=self._warm_up, daemon=True).start()
 
-    # ── warm-up ───────────────────────────────────────────────────────────────
+    # Warm-up
     def _warm_up(self) -> None:
         """Prime the analysis stack off the executor thread (best effort)."""
         try:
@@ -259,7 +237,7 @@ class CucumberAnalysisNode(Node):
         except Exception as exc:  # noqa: BLE001
             self.get_logger().warn(f"Analysis warm-up skipped: {exc}")
 
-    # ── detection stream ──────────────────────────────────────────────────────
+    # Detection stream
 
     def on_detection(self, msg: CucumberDetection) -> None:
         now = time.monotonic()
@@ -345,7 +323,7 @@ class CucumberAnalysisNode(Node):
 
         self._maybe_unload_defect_model(now)
 
-    # ── defect model lifecycle ────────────────────────────────────────────────
+    # Defect model lifecycle
 
     def _ensure_defect_model(self):
         """Return the loaded defect model, loading it if free (never blocks).
@@ -418,7 +396,7 @@ class CucumberAnalysisNode(Node):
             f"({self._defect_model_idle_unload_s:.0f}s); memory freed."
         )
 
-    # ── helpers ───────────────────────────────────────────────────────────────
+    # Helpers
 
     def _import_attr(self, module: str, attr: str):
         """Import ``attr`` from a Module 1 module, warning (and returning None)
@@ -445,11 +423,11 @@ class CucumberAnalysisNode(Node):
         centroid = (float(msg.centroid_x), float(msg.centroid_y))
 
         roi = None
-        rw, rh = int(msg.roi_width), int(msg.roi_height)
-        if rw > 0 and rh > 0:
+        roi_width, roi_height = int(msg.roi_width), int(msg.roi_height)
+        if roi_width > 0 and roi_height > 0:
             raw = _as_uint8(msg.roi_bgra)
-            if raw.size == rw * rh * 4:
-                roi = raw.reshape(rh, rw, 4).copy()
+            if raw.size == roi_width * roi_height * 4:
+                roi = raw.reshape(roi_height, roi_width, 4).copy()
 
         return centroid, area, roi
 
@@ -468,20 +446,20 @@ class CucumberAnalysisNode(Node):
         roi_masked_bgr = roi_bgr.copy()
         roi_masked_bgr[~crop_mask] = 0
 
-        curv_metrics = None
-        curv_cat = "UNKNOWN"
-        curv_ratio = math.nan
-        spine_len = math.nan
+        curvature_metrics = None
+        curvature_category = "UNKNOWN"
+        curvature_ratio = math.nan
+        spine_length = math.nan
         if self._analyze_mask is None:
             self.get_logger().warn("Curvature analysis unavailable; set UNKNOWN.")
         else:
             try:
-                curv_metrics = self._analyze_mask(
+                curvature_metrics = self._analyze_mask(
                     crop_mask, roi_bgr=roi_masked_bgr
                 )
-                curv_cat = curv_metrics.category
-                curv_ratio = float(curv_metrics.ratio)
-                spine_len = float(curv_metrics.spine_length)
+                curvature_category = curvature_metrics.category
+                curvature_ratio = float(curvature_metrics.ratio)
+                spine_length = float(curvature_metrics.spine_length)
             except Exception as exc:  # noqa: BLE001
                 self.get_logger().warn(f"Curvature analysis failed: {exc}")
 
@@ -508,16 +486,16 @@ class CucumberAnalysisNode(Node):
                 roi_masked_bgr, crop_mask, defect_model,
                 include_vis=self._save_images,
             )
-            defects_cat = defects["category"]
+            defect_category = defects["category"]
             rot_pct = float(defects["rot_pct"])
             scar_pct = float(defects["scar_pct"])
-            defect_vis = defects.get("vis") if defects_cat != "NONE" else None
+            defect_vis = defects.get("vis") if defect_category != "NONE" else None
             self._defect_model_last_used = time.monotonic()
         else:
-            defects_cat = "UNKNOWN"
+            defect_category = "UNKNOWN"
             rot_pct = scar_pct = math.nan
 
-        grade, flags = self._assign_grade(curv_cat, color_grade, defects_cat, conf)
+        grade, flags = self._assign_grade(curvature_category, color_grade, defect_category, conf)
 
         # Write the inspection images *before* publishing GradeResult: the
         # dashboard bridge reads Module_2/output/grading/<id>/*.png as soon as
@@ -528,38 +506,38 @@ class CucumberAnalysisNode(Node):
             roi_bgra=roi_bgra,
             roi_masked_bgr=roi_masked_bgr,
             crop_mask=crop_mask,
-            curv_metrics=curv_metrics,
+            curv_metrics=curvature_metrics,
             defect_vis=defect_vis,
             grade=grade,
             conf=conf,
             flags=flags,
-            curv_cat=curv_cat,
-            curv_ratio=curv_ratio,
-            spine_len=spine_len,
+            curv_cat=curvature_category,
+            curv_ratio=curvature_ratio,
+            spine_len=spine_length,
             color_grade=color_grade,
             green_pct=green_pct,
             yellow_pct=yellow_pct,
             glare_pct=glare_pct,
-            defects_cat=defects_cat,
+            defects_cat=defect_category,
             rot_pct=rot_pct,
             scar_pct=scar_pct,
         )
 
-        self._publish_curvature(header, msg.instance_id, curv_ratio, spine_len, curv_cat)
+        self._publish_curvature(header, msg.instance_id, curvature_ratio, spine_length, curvature_category)
         self._publish_colour(
             header, msg.instance_id, yellow_pct, green_pct, glare_pct, color_grade
         )
         self._publish_defect(
-            header, msg.instance_id, rot_pct, scar_pct, defects_cat
+            header, msg.instance_id, rot_pct, scar_pct, defect_category
         )
         self._publish_grade(header, msg.instance_id, grade, conf, flags)
 
         self.get_logger().info(
             "Grade %s (conf %.2f) — curvature=%s colour=%s defects=%s flags=[%s]"
-            % (grade, conf, curv_cat, color_grade, defects_cat, ", ".join(flags))
+            % (grade, conf, curvature_category, color_grade, defect_category, ", ".join(flags))
         )
 
-    # ── inspection output ─────────────────────────────────────────────────────
+    # Inspection output
 
     def _save_outputs(self, **fields) -> None:
         """Write the grade-analysis images + summary for one graded cucumber.
@@ -649,7 +627,7 @@ class CucumberAnalysisNode(Node):
         except Exception as exc:  # noqa: BLE001
             self.get_logger().warn(f"Failed to save grade-analysis output: {exc}")
 
-    # ── publishing ────────────────────────────────────────────────────────────
+    # Publishing
 
     def _publish_curvature(self, header, instance_id, ratio, spine_len, category):
         out = CurvatureResult()

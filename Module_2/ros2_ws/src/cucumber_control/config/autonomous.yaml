@@ -34,6 +34,12 @@
     # ---- IK grasp ----
     # Height above pick_xyz to approach from before grasping (m).
     approach_offset_z: 0.06
+    # CAD estimates in each finger link (metres). Calibrate on the real gripper.
+    # IK targets their midpoint at gripper_open, before closing the fingers.
+    # At 0.7 rad this is about [0.161259, 0.005296, -0.031750] in link_5.
+    # Changing gripper_open recalculates the midpoint at the next node start.
+    left_fingertip_xyz: [0.159131, -0.003811, 0.015150]
+    right_fingertip_xyz: [0.158700, 0.015944, 0.014850]
     # Fixed wrist joints for the IK (gripper roll / yaw). Tune to orient the
     # gripper for a cucumber held in front.
     ik_fixed_joint_5: 0.0

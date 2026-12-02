@@ -1,8 +1,4 @@
-"""Pure geometry helpers for grasp/sort pose math (no ROS imports).
-
-Kept ROS-free so the FSM and pose math can be unit-tested without an rclpy
-context (mirrors ``cucumber_perception.stability``).
-"""
+"""Geometry and grade checks used by the sorting controllers. No ROS imports."""
 from __future__ import annotations
 
 import math

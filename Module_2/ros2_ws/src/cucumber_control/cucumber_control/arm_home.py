@@ -176,7 +176,7 @@ class ArmHome(Node):
                 return False
         return False
 
-    # ── startup: MoveIt plan + execute ────────────────────────────────────────
+    # Startup: MoveIt plan + execute
     def move_via_moveit(self, pose: str, timeout: float = 120.0) -> bool:
         values = POSES[pose]
         if not self._move.wait_for_server(timeout_sec=timeout):
@@ -184,12 +184,12 @@ class ArmHome(Node):
             return False
 
         goal = MoveGroup.Goal()
-        req = MotionPlanRequest()
-        req.group_name = "arm_group"
-        req.num_planning_attempts = 10
-        req.allowed_planning_time = 5.0
-        req.max_velocity_scaling_factor = self._vel
-        req.max_acceleration_scaling_factor = self._acc
+        request = MotionPlanRequest()
+        request.group_name = "arm_group"
+        request.num_planning_attempts = 10
+        request.allowed_planning_time = 5.0
+        request.max_velocity_scaling_factor = self._vel
+        request.max_acceleration_scaling_factor = self._acc
         constraints = Constraints()
         for name, value in zip(ARM_JOINTS, values):
             jc = JointConstraint()
@@ -199,13 +199,13 @@ class ArmHome(Node):
             jc.tolerance_below = 0.01
             jc.weight = 1.0
             constraints.joint_constraints.append(jc)
-        req.goal_constraints.append(constraints)
-        opts = PlanningOptions()
-        opts.plan_only = False
-        opts.replan = True
-        opts.replan_attempts = 3
-        goal.request = req
-        goal.planning_options = opts
+        request.goal_constraints.append(constraints)
+        options = PlanningOptions()
+        options.plan_only = False
+        options.replan = True
+        options.replan_attempts = 3
+        goal.request = request
+        goal.planning_options = options
 
         fut = self._move.send_goal_async(goal)
         rclpy.spin_until_future_complete(self, fut)
@@ -224,7 +224,7 @@ class ArmHome(Node):
         self.get_logger().info(f"[{pose}] MoveIt {'done' if ok else f'failed ({code})'}")
         return ok
 
-    # ── shutdown: direct controller trajectory (no planning) ──────────────────
+    # Shutdown: direct controller trajectory (no planning)
     def move_via_jtc(self, pose: str, timeout: float = 3.0) -> bool:
         values = POSES[pose]
         if not self._arm_jtc.wait_for_server(timeout_sec=timeout):
@@ -232,16 +232,16 @@ class ArmHome(Node):
             return self.move_via_moveit(pose, timeout=2.0)
 
         goal = FollowJointTrajectory.Goal()
-        traj = JointTrajectory()
-        traj.joint_names = ARM_JOINTS
-        pt = JointTrajectoryPoint()
-        pt.positions = [float(v) for v in values]
+        trajectory = JointTrajectory()
+        trajectory.joint_names = ARM_JOINTS
+        trajectory_point = JointTrajectoryPoint()
+        trajectory_point.positions = [float(v) for v in values]
         sec = int(self._stop_dur)
-        pt.time_from_start = builtin_interfaces.msg.Duration(
+        trajectory_point.time_from_start = builtin_interfaces.msg.Duration(
             sec=sec, nanosec=int((self._stop_dur - sec) * 1e9)
         )
-        traj.points = [pt]
-        goal.trajectory = traj
+        trajectory.points = [trajectory_point]
+        goal.trajectory = trajectory
 
         fut = self._arm_jtc.send_goal_async(goal)
         rclpy.spin_until_future_complete(self, fut)
@@ -260,7 +260,7 @@ class ArmHome(Node):
         self.get_logger().info(f"[{pose}] arm controller {'done' if ok else f'failed ({code})'}")
         return ok
 
-    # ── gripper: direct controller trajectory (no planning) ───────────────────
+    # Gripper: direct controller trajectory (no planning)
     def move_gripper(self, pose: str, timeout: float = 3.0) -> bool:
         if pose not in GRIPPER_POSES:
             self.get_logger().warn(f"unknown gripper pose '{pose}'; skipping")
@@ -272,16 +272,16 @@ class ArmHome(Node):
             return False
 
         goal = FollowJointTrajectory.Goal()
-        traj = JointTrajectory()
-        traj.joint_names = GRIPPER_JOINTS
-        pt = JointTrajectoryPoint()
-        pt.positions = [float(v) for v in values]
+        trajectory = JointTrajectory()
+        trajectory.joint_names = GRIPPER_JOINTS
+        trajectory_point = JointTrajectoryPoint()
+        trajectory_point.positions = [float(v) for v in values]
         sec = int(self._grip_dur)
-        pt.time_from_start = builtin_interfaces.msg.Duration(
+        trajectory_point.time_from_start = builtin_interfaces.msg.Duration(
             sec=sec, nanosec=int((self._grip_dur - sec) * 1e9)
         )
-        traj.points = [pt]
-        goal.trajectory = traj
+        trajectory.points = [trajectory_point]
+        goal.trajectory = trajectory
 
         fut = self._gripper_jtc.send_goal_async(goal)
         rclpy.spin_until_future_complete(self, fut)

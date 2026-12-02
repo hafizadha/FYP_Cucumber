@@ -1,34 +1,8 @@
 #!/usr/bin/env python3
-"""
-cucumber_depth_node — Week 3 depth back-projection (PLAN.md).
+"""Use registered depth and the cucumber mask to find a 3D pick point.
 
-Subscribes to the single-instance ``/cucumber/detections`` stream, the camera
-depth stream and the colour ``camera_info``, and back-projects the detection's
-mask centroid to a 3D point:
-
-    u, v = mask centroid (px)
-    Z    = median-pooled depth over the mask (m)
-    X    = (u - cx) * Z / fx
-    Y    = (v - cy) * Z / fy
-
-The point is then transformed from the **camera optical frame**
-(``camera_frame``) into the arm's ``target_frame`` (default ``base_link``) via TF
-so the published XYZ is directly usable as the arm's ``pick_xyz``. The camera is
-mounted on the arm (``camera_link`` is a fixed child of ``link_5``), so the full
-``camera_color_optical_frame -> base_link`` chain resolves at runtime — no extra
-static transform is needed in simulation.
-
-Publishes:
-
-  * ``/cucumber/depth_result``  (``cucumber_msgs/Depth3DResult``)
-  * ``/cucumber/depth/vis_frame`` (``sensor_msgs/Image``) — mask + box + XYZ/distance
-
-An optional live ``cv2.imshow`` window (``show_window``) mirrors the cocoa-pod
-bringup so the feed, bounding box and ``X/Y/Z`` + distance can be eyeballed.
-
-Requires ``depth_registration:=true`` on the camera so depth is pixel-aligned to
-colour (see ``cucumber_bringup/launch/camera.launch.py``).
-"""
+Transform the point from the camera frame to the arm frame using TF.
+If TF is unavailable, the configured fallback keeps the camera frame."""
 from __future__ import annotations
 
 import math
@@ -137,7 +111,7 @@ class CucumberDepthNode(Node):
             % (self._depth_topic, self._camera_info_topic, self._camera_frame)
         )
 
-    # ── inputs ────────────────────────────────────────────────────────────────
+    # Inputs
 
     def _on_camera_info(self, msg: CameraInfo) -> None:
         if self._fx is not None:
@@ -173,7 +147,7 @@ class CucumberDepthNode(Node):
         except Exception as exc:  # noqa: BLE001
             self.get_logger().warn(f"Colour conversion failed: {exc}")
 
-    # ── back-projection ───────────────────────────────────────────────────────
+    # Back-projection
 
     def _on_detection(self, msg: CucumberDetection) -> None:
         if self._fx is None:
@@ -187,13 +161,13 @@ class CucumberDepthNode(Node):
         if w <= 0 or h <= 0:
             return
 
-        rw, rh = int(msg.roi_width), int(msg.roi_height)
-        if rw <= 0 or rh <= 0:
+        roi_width, roi_height = int(msg.roi_width), int(msg.roi_height)
+        if roi_width <= 0 or roi_height <= 0:
             return
         raw = _as_uint8(msg.roi_bgra)
-        if raw.size != rw * rh * 4:
+        if raw.size != roi_width * roi_height * 4:
             return
-        roi = raw.reshape(rh, rw, 4)
+        roi = raw.reshape(roi_height, roi_width, 4)
         crop_mask = roi[:, :, 3] > 0
         if not crop_mask.any():
             return
@@ -258,10 +232,10 @@ class CucumberDepthNode(Node):
         if not self._target_frame or self._target_frame == self._camera_frame:
             return x, y, z, self._camera_frame
 
-        pt = PointStamped()
-        pt.header = header
-        pt.header.frame_id = self._camera_frame
-        pt.point.x, pt.point.y, pt.point.z = float(x), float(y), float(z)
+        camera_point = PointStamped()
+        camera_point.header = header
+        camera_point.header.frame_id = self._camera_frame
+        camera_point.point.x, camera_point.point.y, camera_point.point.z = float(x), float(y), float(z)
 
         transform = None
         try:
@@ -297,7 +271,7 @@ class CucumberDepthNode(Node):
             )
             self._tf_ok_logged = True
 
-        out = do_transform_point(pt, transform)
+        out = do_transform_point(camera_point, transform)
         return out.point.x, out.point.y, out.point.z, self._target_frame
 
     def _tilt_angle(self, xs: np.ndarray, ys: np.ndarray) -> float:
@@ -314,7 +288,7 @@ class CucumberDepthNode(Node):
             angle += math.pi
         return angle
 
-    # ── outputs ───────────────────────────────────────────────────────────────
+    # Outputs
 
     def _publish_depth_result(
         self, msg: CucumberDetection, x: float, y: float, z: float, tilt: float,
@@ -353,8 +327,8 @@ class CucumberDepthNode(Node):
         # Mask overlay + outline drawn in place on the ROI sub-region only.
         x1 = int(msg.bbox_x)
         y1 = int(msg.bbox_y)
-        rh, rw = crop_mask.shape
-        region = vis[y1:y1 + rh, x1:x1 + rw]
+        roi_height, roi_width = crop_mask.shape
+        region = vis[y1:y1 + roi_height, x1:x1 + roi_width]
         if region.shape[:2] == crop_mask.shape:
             colored = region.copy()
             colored[crop_mask] = (0, 255, 0)

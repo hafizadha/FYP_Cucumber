@@ -1,9 +1,4 @@
-"""Mask post-processing helpers.
-
-Keeps only the largest connected component and fills interior holes so small
-model artefacts (floating fragments, spurs) do not distort downstream analysis,
-especially curvature skeletonisation.
-"""
+"""Keep the largest part of a cucumber mask and fill holes inside it."""
 from __future__ import annotations
 
 import numpy as np

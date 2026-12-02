@@ -36,18 +36,18 @@ class StabilityGate:
 
     def update(self, centroid: tuple[float, float], area: int, now: float) -> bool:
         if self.prev is None:
-            # First observation of a cucumber, dont settles immediately
+            # Start a new track and wait for more frames.
             self.prev = (centroid, area)
             self._count = 1
             self.track_start = now
             return False
 
-        prev_centroid, prev_area = self.prev # get  previous observation
-        disp = math.hypot(centroid[0] - prev_centroid[0], centroid[1] - prev_centroid[1]) # calculate displacement  
-        area_frac = abs(area - prev_area) / max(prev_area, 1) # calculate area change
+        previous_centroid, previous_area = self.prev  # Last observed position and area.
+        centroid_distance = math.hypot(centroid[0] - previous_centroid[0], centroid[1] - previous_centroid[1])
+        area_change = abs(area - previous_area) / max(previous_area, 1)
 
-        # Update  consecutive still-frame count based on thresholds.
-        if disp <= self.eps_centroid_px and area_frac <= self.eps_area_frac:
+        # Count consecutive frames with little movement.
+        if centroid_distance <= self.eps_centroid_px and area_change <= self.eps_area_frac:
             self._count += 1
         else:
             self._count = 1
@@ -55,12 +55,12 @@ class StabilityGate:
         # Update the previous observation for the next frame
         self.prev = (centroid, area)
 
-        # Check if the gate has settled based on the count
+        # The cucumber is stable after enough still frames.
         if self._count >= self.required_frames:
             return True
 
 
-        # Check if the gate has settled based on the timeout
+        # Allow analysis after the configured timeout as well.
         if self.track_start is not None and self.timeout_s > 0.0:
             if (now - self.track_start) >= self.timeout_s:
                 return True

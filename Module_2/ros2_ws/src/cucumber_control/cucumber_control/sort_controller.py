@@ -198,7 +198,7 @@ class SortController(Node):
                 return False
         return False
 
-    # ── inputs ────────────────────────────────────────────────────────────────
+    # Inputs
 
     def _on_grade(self, msg: GradeResult) -> None:
         self._grade = msg
@@ -228,7 +228,7 @@ class SortController(Node):
 
 
 
-    # ── pose helpers ──────────────────────────────────────────────────────────
+    # Pose helpers
 
     def _pose(self, x: float, y: float, z: float, yaw: float) -> PoseStamped:
         p = PoseStamped()
@@ -252,7 +252,7 @@ class SortController(Node):
             constrain_orientation=self._constrain_orientation,
         )
 
-    # ── FSM ───────────────────────────────────────────────────────────────────
+    # FSM
 
     def run(self) -> None:
         if not self._wait_ready():

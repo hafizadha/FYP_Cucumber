@@ -1,14 +1,6 @@
-"""Map the dashboard ``ThresholdSettings`` onto ``Module_1/config.yaml``.
+"""Read and save dashboard thresholds in Module_1/config.yaml.
 
-The dashboard Settings tab edits the same thresholds that ``Module_1/config.yaml``
-documents as the "single source of truth". ``load_thresholds`` reads that file;
-``save_thresholds`` edits the scalar values *in place* (line-by-line) so the
-file's comments and layout survive — important because the config is heavily
-annotated and shared with Module 1. A full PyYAML round-trip would strip every
-comment.
-
-Kept ROS-free so the mapping can be unit-tested without a ROS context.
-"""
+Replace scalar values while keeping the file layout and comments."""
 from __future__ import annotations
 
 import re
@@ -19,16 +11,16 @@ import yaml
 # Dashboard defaults (mirror cucumber-dashboard/src/lib/defaults.ts).
 DEFAULT_SETTINGS: dict = {
     "inference": {"imgsz": 1024, "conf": 0.8, "iou": 0.7, "retinaMasks": True},
-    "curvature": {"straightThreshold": 0.05, "crookedThreshold": 0.2, "smoothWindow": 9},
+    "curvature": {"crookedThreshold": 0.2, "smoothWindow": 9},
     "colour": {
         "glareSatMax": 40,
         "glareValMin": 150,
         "yellowHMin": 12,
-        "yellowCoreHMax": 20,
+        "yellowCoreHMax": 40,
         "yellowCoreSMin": 50,
-        "yellowBorderHMax": 30,
+        "yellowBorderHMax": 55,
         "yellowBorderSMin": 100,
-        "yellowBMin": 15,
+        "yellowBMin": 20,
         "edgeErode": 1,
         "gradeAYellowPct": 5.0,
         "gradeBYellowPct": 20.0,
@@ -51,7 +43,6 @@ _MAP: list[tuple[str, str, tuple[str, str], type]] = [
     ("inference", "conf", ("inference", "conf"), float),
     ("inference", "iou", ("inference", "iou"), float),
     ("inference", "retina_masks", ("inference", "retinaMasks"), bool),
-    ("curvature", "straight_threshold", ("curvature", "straightThreshold"), float),
     ("curvature", "crooked_threshold", ("curvature", "crookedThreshold"), float),
     ("curvature", "smooth_window", ("curvature", "smoothWindow"), int),
     ("color", "glare_sat_max", ("colour", "glareSatMax"), int),
@@ -99,13 +90,13 @@ def config_to_settings(cfg: dict) -> dict:
         "defects": dict(DEFAULT_SETTINGS["defects"]),
         "grading": dict(DEFAULT_SETTINGS["grading"]),
     }
-    for section, key, (group, skey), kind in _MAP:
+    for section, key, (group, setting_key), kind in _MAP:
         try:
             raw = cfg[section][key]
         except (KeyError, TypeError):
             continue
         try:
-            out[group][skey] = kind(raw)
+            out[group][setting_key] = kind(raw)
         except (TypeError, ValueError):
             continue
     return out
@@ -132,9 +123,9 @@ def _format_value(value) -> str:
 
 def _target_values(settings: dict) -> dict[tuple[str, str], str]:
     targets: dict[tuple[str, str], str] = {}
-    for section, key, (group, skey), kind in _MAP:
-        default = DEFAULT_SETTINGS[group][skey]
-        raw = _setting(settings, group, skey, default)
+    for section, key, (group, setting_key), kind in _MAP:
+        default = DEFAULT_SETTINGS[group][setting_key]
+        raw = _setting(settings, group, setting_key, default)
         try:
             coerced = kind(raw)
         except (TypeError, ValueError):
@@ -150,9 +141,9 @@ def render_config(text: str, settings: dict) -> str:
     lines = text.splitlines(keepends=True)
     out: list[str] = []
     for line in lines:
-        sec_match = _SECTION_RE.match(line.rstrip("\n"))
-        if sec_match:
-            section = sec_match.group(1)
+        section_match = _SECTION_RE.match(line.rstrip("\n"))
+        if section_match:
+            section = section_match.group(1)
             out.append(line)
             continue
         scalar = _SCALAR_RE.match(line.rstrip("\n"))

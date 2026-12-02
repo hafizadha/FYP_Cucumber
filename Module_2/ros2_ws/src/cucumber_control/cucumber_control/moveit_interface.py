@@ -1,21 +1,7 @@
 #!/usr/bin/env python3
-"""moveit_interface — plan/execute to Cartesian poses and named joint poses.
+"""Send arm plans to MoveIt and gripper commands to its trajectory controller.
 
-Two motion styles:
-
-* ``plan_to_pose`` — IK to a Cartesian pose (``PositionConstraint`` +
-  ``OrientationConstraint``). Used only to reach/grasp the cucumber.
-* ``arm_to`` / ``plan_to_joints`` — plan to a hardcoded named joint pose
-  (``scanning``, ``rest``, ``sort_to_bin_<grade>``).
-
-No planning scene is published: the arm only plans to a pose or a joint pose,
-and the drop positions are hardcoded joint poses rather than Cartesian bins.
-
-The interface wraps a caller-owned :class:`rclpy.node.Node`; it creates its action
-clients on that node. All calls block until the MoveIt/JTC action completes (the
-node is spun internally), so callers must **not** already be spinning the node in
-another executor.
-"""
+Use pose goals for picking and fixed joint poses for scanning and grade bins."""
 from __future__ import annotations
 
 import builtin_interfaces.msg
@@ -85,7 +71,7 @@ class MoveItInterface:
         self._move = ActionClient(node, MoveGroup, move_action)
         self._gripper = ActionClient(node, FollowJointTrajectory, gripper_action)
 
-    # ── lifecycle ─────────────────────────────────────────────────────────────
+    # Lifecycle
 
     def wait_for_servers(self, timeout: float = 120.0) -> bool:
         self._node.get_logger().info("Waiting for MoveIt /move_action ...")
@@ -102,7 +88,7 @@ class MoveItInterface:
             return False
         return True
 
-    # ── pose goal (PositionConstraint + OrientationConstraint) ────────────────
+    # Pose goal (PositionConstraint + OrientationConstraint)
 
     def plan_to_pose(
         self,
@@ -121,16 +107,16 @@ class MoveItInterface:
             f"in {pose.header.frame_id or FRAME_ID}"
         )
 
-        req = MotionPlanRequest()
-        req.group_name = self._arm_group
-        req.num_planning_attempts = attempts
-        req.allowed_planning_time = plan_time
-        req.max_velocity_scaling_factor = self._vel
-        req.max_acceleration_scaling_factor = self._acc
-        req.goal_constraints.append(
+        request = MotionPlanRequest()
+        request.group_name = self._arm_group
+        request.num_planning_attempts = attempts
+        request.allowed_planning_time = plan_time
+        request.max_velocity_scaling_factor = self._vel
+        request.max_acceleration_scaling_factor = self._acc
+        request.goal_constraints.append(
             self._pose_constraints(pose, pos_tol, ang_tol, constrain_orientation)
         )
-        return self._send(req, plan_only)
+        return self._send(request, plan_only)
 
     def plan_to_joints(
         self,
@@ -146,12 +132,12 @@ class MoveItInterface:
         self._node.get_logger().info(
             f"[joints] {[round(v, 3) for v in values]}"
         )
-        req = MotionPlanRequest()
-        req.group_name = group or self._arm_group
-        req.num_planning_attempts = 10
-        req.allowed_planning_time = 5.0
-        req.max_velocity_scaling_factor = self._vel
-        req.max_acceleration_scaling_factor = self._acc
+        request = MotionPlanRequest()
+        request.group_name = group or self._arm_group
+        request.num_planning_attempts = 10
+        request.allowed_planning_time = 5.0
+        request.max_velocity_scaling_factor = self._vel
+        request.max_acceleration_scaling_factor = self._acc
         constraints = Constraints()
         for name, value in zip(names, values):
             jc = JointConstraint()
@@ -161,15 +147,15 @@ class MoveItInterface:
             jc.tolerance_below = tolerance
             jc.weight = 1.0
             constraints.joint_constraints.append(jc)
-        req.goal_constraints.append(constraints)
-        return self._send(req, plan_only)
+        request.goal_constraints.append(constraints)
+        return self._send(request, plan_only)
 
     def arm_to(self, name: str, plan_only: bool = False) -> bool:
         return self.plan_to_joints(
             ARM_JOINTS, ARM_POSES[name], group=self._arm_group, plan_only=plan_only
         )
 
-    # ── constraints ───────────────────────────────────────────────────────────
+    # Constraints
 
     def _pose_constraints(
         self, pose: PoseStamped, pos_tol: float, ang_tol: float,
@@ -177,35 +163,35 @@ class MoveItInterface:
     ) -> Constraints:
         frame = pose.header.frame_id or FRAME_ID
 
-        pc = PositionConstraint()
-        pc.header.frame_id = frame
-        pc.link_name = self._ee_link
-        bv = BoundingVolume()
+        position_constraint = PositionConstraint()
+        position_constraint.header.frame_id = frame
+        position_constraint.link_name = self._ee_link
+        bounding_volume = BoundingVolume()
         sphere = SolidPrimitive()
         sphere.type = SolidPrimitive.SPHERE
         sphere.dimensions = [float(pos_tol)]
-        bv.primitives = [sphere]
-        bv.primitive_poses = [pose.pose]
-        pc.constraint_region = bv
-        pc.weight = 1.0
+        bounding_volume.primitives = [sphere]
+        bounding_volume.primitive_poses = [pose.pose]
+        position_constraint.constraint_region = bounding_volume
+        position_constraint.weight = 1.0
 
         constraints = Constraints()
-        constraints.position_constraints = [pc]
+        constraints.position_constraints = [position_constraint]
 
         if constrain_orientation:
-            oc = OrientationConstraint()
-            oc.header.frame_id = frame
-            oc.link_name = self._ee_link
-            oc.orientation = pose.pose.orientation
-            oc.absolute_x_axis_tolerance = float(ang_tol)
-            oc.absolute_y_axis_tolerance = float(ang_tol)
-            oc.absolute_z_axis_tolerance = float(ang_tol)
-            oc.weight = 1.0
-            constraints.orientation_constraints = [oc]
+            orientation_constraint = OrientationConstraint()
+            orientation_constraint.header.frame_id = frame
+            orientation_constraint.link_name = self._ee_link
+            orientation_constraint.orientation = pose.pose.orientation
+            orientation_constraint.absolute_x_axis_tolerance = float(ang_tol)
+            orientation_constraint.absolute_y_axis_tolerance = float(ang_tol)
+            orientation_constraint.absolute_z_axis_tolerance = float(ang_tol)
+            orientation_constraint.weight = 1.0
+            constraints.orientation_constraints = [orientation_constraint]
 
         return constraints
 
-    # ── gripper (JTC, 2-joint) ────────────────────────────────────────────────
+    # Gripper (JTC, 2-joint)
 
     def gripper(self, state: str, duration: float = 1.0, timeout: float = 5.0) -> bool:
         positions = GRIPPER_POSES.get(state)
@@ -220,16 +206,16 @@ class MoveItInterface:
     ) -> bool:
         """Drive both gripper fingers to explicit joint values (JTC)."""
         goal = FollowJointTrajectory.Goal()
-        traj = JointTrajectory()
-        traj.joint_names = GRIPPER_JOINTS
-        pt = JointTrajectoryPoint()
-        pt.positions = [float(v) for v in positions]
+        trajectory = JointTrajectory()
+        trajectory.joint_names = GRIPPER_JOINTS
+        trajectory_point = JointTrajectoryPoint()
+        trajectory_point.positions = [float(v) for v in positions]
         sec = int(duration)
-        pt.time_from_start = builtin_interfaces.msg.Duration(
+        trajectory_point.time_from_start = builtin_interfaces.msg.Duration(
             sec=sec, nanosec=int((duration - sec) * 1e9)
         )
-        traj.points = [pt]
-        goal.trajectory = traj
+        trajectory.points = [trajectory_point]
+        goal.trajectory = trajectory
 
         send_future = self._gripper.send_goal_async(goal)
         rclpy.spin_until_future_complete(self._node, send_future)
@@ -250,16 +236,16 @@ class MoveItInterface:
         )
         return ok
 
-    # ── internals ─────────────────────────────────────────────────────────────
+    # Internals
 
     def _send(self, req: MotionPlanRequest, plan_only: bool) -> bool:
         goal = MoveGroup.Goal()
         goal.request = req
-        opts = PlanningOptions()
-        opts.plan_only = bool(plan_only)
-        opts.replan = True
-        opts.replan_attempts = 3
-        goal.planning_options = opts
+        options = PlanningOptions()
+        options.plan_only = bool(plan_only)
+        options.replan = True
+        options.replan_attempts = 3
+        goal.planning_options = options
 
 
         send_future = self._move.send_goal_async(goal)

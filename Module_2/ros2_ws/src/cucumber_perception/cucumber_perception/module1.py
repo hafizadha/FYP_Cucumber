@@ -1,11 +1,4 @@
-"""
-Locate and expose the Module 1 analysis code as an importable library.
-
-PLAN.md: "Reuse Module 1 code as an imported library (do not copy)".
-Module 1 lives in ``<repo_root>/Module_1/scripts`` and its modules import each
-other by bare name (``from config import load_config``), so the directory must
-be on ``sys.path`` before importing them.
-"""
+"""Find the shared Module 1 scripts so ROS nodes can import them."""
 from __future__ import annotations
 
 import sys

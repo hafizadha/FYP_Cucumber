@@ -1,16 +1,6 @@
-"""Central configuration loader for Module 1.
+"""Read Module_1/config.yaml into typed settings.
 
-Loads ``Module_1/config.yaml`` and exposes typed, path-resolved values so every
-script shares one source of truth for model paths, inference parameters and
-grading thresholds.
-
-Usage::
-
-    from config import load_config
-
-    CFG = load_config()
-    model = YOLO(str(CFG.paths.cucumber_seg))
-"""
+Resolve paths from the repository root. The loaded settings are cached."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -115,45 +105,45 @@ class Config:
 def load_config(path: Path = CONFIG_PATH) -> Config:
     raw = yaml.safe_load(path.read_text())
 
-    p = raw["paths"]
+    path_settings = raw["paths"]
     paths = Paths(
-        cucumber_seg=_resolve(p["weights"]["cucumber_seg"]),
-        defect_seg=_resolve(p["weights"]["defect_seg"]),
-        input_images=_resolve(p["input_images"]),
-        output_dir=_resolve(p["output_dir"]),
+        cucumber_seg=_resolve(path_settings["weights"]["cucumber_seg"]),
+        defect_seg=_resolve(path_settings["weights"]["defect_seg"]),
+        input_images=_resolve(path_settings["input_images"]),
+        output_dir=_resolve(path_settings["output_dir"]),
     )
 
-    t = raw["training"]
+    training_settings = raw["training"]
     training = Training(
-        project_dir=_resolve(t["project_dir"]),
-        cucumber_dataset=_resolve(t["cucumber_dataset"]),
-        cucumber_run=t["cucumber_run"],
-        cucumber_base=t["cucumber_base"],
-        defects_dataset=_resolve(t["defects_dataset"]),
-        defects_run=t["defects_run"],
-        defects_base=t["defects_base"],
+        project_dir=_resolve(training_settings["project_dir"]),
+        cucumber_dataset=_resolve(training_settings["cucumber_dataset"]),
+        cucumber_run=training_settings["cucumber_run"],
+        cucumber_base=training_settings["cucumber_base"],
+        defects_dataset=_resolve(training_settings["defects_dataset"]),
+        defects_run=training_settings["defects_run"],
+        defects_base=training_settings["defects_base"],
     )
 
-    c = raw["color"]
-    wb = c.get("white_balance", {})
+    color_settings = raw["color"]
+    white_balance = color_settings.get("white_balance", {})
     color = Color(
-        glare_sat_max=c["glare_sat_max"],
-        glare_val_min=c["glare_val_min"],
-        yellow_h_min=c["yellow_h_min"],
-        yellow_core_h_max=c["yellow_core_h_max"],
-        yellow_core_s_min=c["yellow_core_s_min"],
-        yellow_border_h_max=c["yellow_border_h_max"],
-        yellow_border_s_min=c["yellow_border_s_min"],
-        yellow_b_min=c["yellow_b_min"],
-        edge_erode=c["edge_erode"],
-        grade_a_yellow_pct=c["grade_a_yellow_pct"],
-        grade_b_yellow_pct=c["grade_b_yellow_pct"],
-        glare_reject_pct=c["glare_reject_pct"],
+        glare_sat_max=color_settings["glare_sat_max"],
+        glare_val_min=color_settings["glare_val_min"],
+        yellow_h_min=color_settings["yellow_h_min"],
+        yellow_core_h_max=color_settings["yellow_core_h_max"],
+        yellow_core_s_min=color_settings["yellow_core_s_min"],
+        yellow_border_h_max=color_settings["yellow_border_h_max"],
+        yellow_border_s_min=color_settings["yellow_border_s_min"],
+        yellow_b_min=color_settings["yellow_b_min"],
+        edge_erode=color_settings["edge_erode"],
+        grade_a_yellow_pct=color_settings["grade_a_yellow_pct"],
+        grade_b_yellow_pct=color_settings["grade_b_yellow_pct"],
+        glare_reject_pct=color_settings["glare_reject_pct"],
         white_balance=WhiteBalance(
-            enabled=wb.get("enabled", False),
-            g_b=wb.get("g_b", 1.0),
-            g_g=wb.get("g_g", 1.0),
-            g_r=wb.get("g_r", 1.0),
+            enabled=white_balance.get("enabled", False),
+            g_b=white_balance.get("g_b", 1.0),
+            g_g=white_balance.get("g_g", 1.0),
+            g_r=white_balance.get("g_r", 1.0),
         ),
     )
 

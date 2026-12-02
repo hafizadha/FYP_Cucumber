@@ -114,7 +114,7 @@ def generate_launch_description() -> LaunchDescription:
 
     actions = args + [camera, perception, color_forward]
 
-    # ── cocoabot arm bringup (optional; provides the JTC controllers) ──────────
+    # Cocoabot arm bringup (optional; provides the JTC controllers)
     arm_available = True
     try:
         get_package_share_directory("cocoabot_moveit_config")
@@ -159,7 +159,7 @@ def generate_launch_description() -> LaunchDescription:
         )
         actions += [arm_demo, arm_home]
 
-    # ── real hardware bridge (optional) ──────────────────────────────────────
+    # Real hardware bridge (optional)
     hardware = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(bringup_share, "launch", "hardware.launch.py")
@@ -168,7 +168,7 @@ def generate_launch_description() -> LaunchDescription:
     )
     actions.append(hardware)
 
-    # ── demo_controller (hardcoded-joint sort FSM) ────────────────────────────
+    # Demo_controller (hardcoded-joint sort FSM)
     demo_params = os.path.join(control_share, "config", "demo.yaml")
     demo_controller = Node(
         package="cucumber_control",
@@ -186,7 +186,7 @@ def generate_launch_description() -> LaunchDescription:
     )
     actions.append(demo_controller)
 
-    # ── startup readiness gate (system_ready) ─────────────────────────────────
+    # Startup readiness gate (system_ready)
     system_ready = Node(
         package="cucumber_control",
         executable="system_ready",

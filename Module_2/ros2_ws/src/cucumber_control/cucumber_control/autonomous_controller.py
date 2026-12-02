@@ -1,23 +1,9 @@
 #!/usr/bin/env python3
-"""autonomous_controller — scanning -> IK-grasp -> sort loop (viva demo).
+"""Sort cucumbers using a depth-based pick position and numerical IK.
 
-Autonomous version of ``demo_controller``: instead of a hardcoded pick pose it
-computes the pick joints from the cucumber's 3D position using the *simple*
-numeric IK in ``arm_ik`` (no MoveIt / planning / collision checking).
-
-Flow::
-
-    INIT    -> wait /cucumber/system_ready + JTC servers -> move to `scanning`
-    SCANNING-> scan_enable=true; wait for a valid GradeResult (A/B/C, conf>=floor,
-               pick_xyz finite & non-zero, no `no_grasp` flag)
-    SORTING -> scan_enable=false; open -> pre-grasp (IK to pick_xyz + approach)
-               -> grasp (IK to pick_xyz) -> close -> sort_to_bin_<grade> -> open
-             -> SCANNING (next cucumber)
-
-The arm is driven directly to the ros2_control FollowJointTrajectory servers.
-``pick_xyz`` is produced by the perception depth node (needs ``run_depth:=true``)
-and attached to ``GradeResult`` by the analysis node.
-"""
+Wait at the scanning pose, aim the open fingertip midpoint at the cucumber,
+close the fingers, and move to its grade bin.
+Commands use trajectory controllers directly, without collision planning."""
 from __future__ import annotations
 
 import signal
@@ -58,6 +44,8 @@ class AutonomousController(Node):
         self.declare_parameter("sort_to_bin_b", [0.0] * 6)
         self.declare_parameter("sort_to_bin_c", [0.0] * 6)
         self.declare_parameter("gripper_open", 0.7)
+        self.declare_parameter("left_fingertip_xyz", list(arm_ik.LEFT_FINGERTIP_XYZ))
+        self.declare_parameter("right_fingertip_xyz", list(arm_ik.RIGHT_FINGERTIP_XYZ))
         self.declare_parameter("gripper_close", 0.0)
         self.declare_parameter("arm_move_duration_s", 2.0)
         self.declare_parameter("gripper_move_duration_s", 1.5)
@@ -92,6 +80,15 @@ class AutonomousController(Node):
             "sort_to_bin_c": _pose("sort_to_bin_c"),
         }
         self._gripper_open = float(self.get_parameter("gripper_open").value)
+        self._grasp_point_link5 = arm_ik.fingertip_midpoint(
+            self._gripper_open,
+            self.get_parameter("left_fingertip_xyz").value,
+            self.get_parameter("right_fingertip_xyz").value,
+        )
+        self.get_logger().info(
+            f"Open fingertip midpoint in link_5 (metres): {self._grasp_point_link5.tolist()} "
+            f"at gripper_open={self._gripper_open:.3f} rad (CAD estimate)."
+        )
         self._gripper_close = float(self.get_parameter("gripper_close").value)
         self._arm_dur = float(self.get_parameter("arm_move_duration_s").value)
         self._grip_dur = float(self.get_parameter("gripper_move_duration_s").value)
@@ -150,7 +147,7 @@ class AutonomousController(Node):
     def _on_grade(self, msg: GradeResult) -> None:
         self._grade = msg
 
-    # ── readiness ─────────────────────────────────────────────────────────────
+    # Readiness
 
     def _wait_ready(self) -> bool:
         if not self._wait_for_ready:
@@ -191,23 +188,23 @@ class AutonomousController(Node):
                 return False
         return False
 
-    # ── direct JTC motion ─────────────────────────────────────────────────────
+    # Direct JTC motion
 
     def _move_joints(
         self, client: ActionClient, joint_names: list[str], values: list[float],
         duration: float, label: str,
     ) -> bool:
         goal = FollowJointTrajectory.Goal()
-        traj = JointTrajectory()
-        traj.joint_names = joint_names
-        pt = JointTrajectoryPoint()
-        pt.positions = [float(v) for v in values]
+        trajectory = JointTrajectory()
+        trajectory.joint_names = joint_names
+        trajectory_point = JointTrajectoryPoint()
+        trajectory_point.positions = [float(v) for v in values]
         sec = int(duration)
-        pt.time_from_start = builtin_interfaces.msg.Duration(
+        trajectory_point.time_from_start = builtin_interfaces.msg.Duration(
             sec=sec, nanosec=int((duration - sec) * 1e9)
         )
-        traj.points = [pt]
-        goal.trajectory = traj
+        trajectory.points = [trajectory_point]
+        goal.trajectory = trajectory
 
         send_future = client.send_goal_async(goal)
         rclpy.spin_until_future_complete(self, send_future)
@@ -255,11 +252,15 @@ class AutonomousController(Node):
         self._scan_pub.publish(msg)
         self.get_logger().info(f"scan_enable = {enabled}")
 
-    # ── IK ────────────────────────────────────────────────────────────────────
+    # IK
 
     def _ik_joints(self, x: float, y: float, z: float) -> list[float] | None:
         target = np.array([x, y, z], dtype=float)
-        angles, ok = arm_ik.solve_ik(target, seed=self._scan, fixed=self._ik_fixed)
+        self.get_logger().info(f"Fingertip target in base_link (metres): {target.tolist()}")
+        angles, ok = arm_ik.solve_ik(
+            target, seed=self._scan, fixed=self._ik_fixed,
+            grasp_point_link5=self._grasp_point_link5,
+        )
         if not ok:
             self.get_logger().error(
                 f"IK did not converge for target ({x:.3f}, {y:.3f}, {z:.3f})."
@@ -267,7 +268,7 @@ class AutonomousController(Node):
             return None
         return [float(a) for a in angles]
 
-    # ── grade gate ────────────────────────────────────────────────────────────
+    # Grade gate
 
     def _take_grade(self) -> GradeResult | None:
         msg = self._grade
@@ -284,7 +285,7 @@ class AutonomousController(Node):
             return None
         return msg
 
-    # ── FSM ───────────────────────────────────────────────────────────────────
+    # FSM
 
     def run(self) -> None:
         if not self._wait_ready():

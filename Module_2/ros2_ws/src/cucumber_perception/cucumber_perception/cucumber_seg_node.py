@@ -1,19 +1,8 @@
 #!/usr/bin/env python3
-"""
-cucumber_seg_node — Week 1 perception node (PLAN.md).
+"""Find cucumber masks in camera frames and publish the best detection.
 
-Subscribes to a colour image topic, runs the Module 1 YOLOv11-seg cucumber
-model, keeps the single highest-confidence instance and publishes:
-
-  * ``/cucumber/detections`` (``cucumber_msgs/CucumberDetection``) — one instance
-  * ``/cucumber/vis_frame``  (``sensor_msgs/Image``)               — annotated BGR
-
-Safety: when nothing is detected no ``CucumberDetection`` is published, so the
-downstream controller has nothing to act on ("no grade result = no motion").
-
-Week 1 scope only: detect + visualise. Stability gate, ROI analysis and grasp
-computation are added in later weeks.
-"""
+Use the latest frame only. The ROI alpha channel carries the cucumber mask.
+Scanning pauses while the arm sorts; preview rendering has its own rate limit."""
 from __future__ import annotations
 
 import time
@@ -147,7 +136,7 @@ class CucumberSegNode(Node):
             self.create_timer(1.0 / self._rate_hz, self._process_latest)
         self.get_logger().info(f"Subscribed to colour topic: {self._color_topic}")
 
-    # ── inference ─────────────────────────────────────────────────────────────
+    # Inference
 
     def _on_grade(self, msg: GradeResult) -> None:
         self._paused_until = time.monotonic() + self._pause_after_grade_s
@@ -293,7 +282,7 @@ class CucumberSegNode(Node):
 
         return out
 
-    # ── publishing helpers ────────────────────────────────────────────────────
+    # Publishing helpers
 
     def _publish_vis_frame(self, annotated: np.ndarray, header) -> None:
         vis = self._bridge.cv2_to_imgmsg(annotated, encoding="bgr8")

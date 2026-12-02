@@ -700,3 +700,23 @@ not correspond and the X/Y back-projection will be wrong.
 | `cucumber_perception/config/perception.yaml` | depth/TF/grasp freshness parameters |
 | `cucumber_bringup/launch/module1_only.launch.py` | wires camera + perception + arm + sort |
 | `cucumber_bringup/launch/hardware.launch.py` | joint-state → bus-servo bridge |
+
+## Autonomous fingertip target
+
+The autonomous controller aims the midpoint between the open finger ends at
+`GradeResult.pick_xyz`. It first places that point `approach_offset_z` above
+the target, then reaches the target and closes the fingers. Both positions use
+the same point, attached to `link_5`, independently of `tcp_joint`.
+
+`left_fingertip_xyz` and `right_fingertip_xyz` in `cucumber_control/config/autonomous.yaml`
+are metre coordinates in the respective finger links. Their initial values
+come from the centres of the CAD meshes' endmost 3 mm regions. They are estimates,
+not physical measurements. The midpoint is calculated at the configured
+`gripper_open` angle when the node starts; restart the node after calibration.
+Logs show that point in `link_5` and each target in `base_link`.
+
+Confirm fingertip placement and clearance on the real robot before relying on
+these estimates. Closing moves the fingertips relative to the arm; the controller
+does not compensate during closure. This change does not widen the gripper or
+add orientation or collision planning. Other IK callers keep the original TCP
+target unless they explicitly supply `grasp_point_link5`.

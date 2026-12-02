@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 GRADE_KEYS = ("A", "B", "C")
-CURVATURE_KEYS = ("STRAIGHT", "SLIGHTLY_CROOKED", "CROOKED")
+CURVATURE_KEYS = ("STRAIGHT", "CROOKED")
 COLOUR_KEYS = ("A", "B", "C", "UNKNOWN")
 DEFECT_KEYS = ("NONE", "MINOR", "MAJOR", "SEVERE")
 
@@ -46,6 +46,8 @@ def _counts(
     counts = {key: 0 for key in keys}
     for _, row in records:
         value = str(row[field] or "UNKNOWN").upper()
+        if field == "curvature_category" and value not in CURVATURE_KEYS:
+            value = "UNKNOWN"
         counts[value] = counts.get(value, 0) + 1
     return counts
 

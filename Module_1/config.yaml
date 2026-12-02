@@ -49,22 +49,21 @@ color:
   glare_val_min: 150
 
   # --- yellow hue band (lower bound excludes red/orange, H 0-11) ---
-  yellow_h_min: 12           # core yellow: 12 <= H < 20 AND S >= 50 AND b* > yellow_b_min
-  yellow_core_h_max: 20
+  yellow_h_min: 12          # core yellow: 12 <= H < 40 AND S >= 50 AND b* > yellow_b_min
+  yellow_core_h_max: 40
   yellow_core_s_min: 50
-  yellow_border_h_max: 25   # border yellow: 20 <= H < 30 AND S >= 100 AND b* > yellow_b_min
-  yellow_border_s_min: 110
+  yellow_border_h_max: 55   # border yellow-green: 40 <= H < 55 AND S >= 100 AND b* > yellow_b_min
+  yellow_border_s_min: 100
 
   # --- CIELAB confirmation ---
-  yellow_b_min: 15           # b* floor: real yellowing, rejects grey/olive/dark pixels
-                             # whose HSV hue is unreliable (b* 5-14 is neutral)
+  yellow_b_min: 20          # b* floor: keeps green skin (b* ~1-9) out while yellow (b* > 40) passes
 
   # --- mask pre-processing ---
   edge_erode: 1              # erode mask border by N px (kills anti-aliased edges)
 
-  grade_a_yellow_pct: 5.0    # yellow_pct < 5  -> grade A
-  grade_b_yellow_pct: 20.0   # yellow_pct < 20 -> grade B; else grade C
-  glare_reject_pct: 40.0     # reject image if unreliable (glare+shadow) exceeds 40%
+  grade_a_yellow_pct: 5    # yellow_pct < 5  -> grade A
+  grade_b_yellow_pct: 20   # yellow_pct < 20 -> grade B; else grade C
+  glare_reject_pct: 40     # reject image if unreliable (glare+shadow) exceeds 40%
 
   # --- software white balance (set by tools/white_balance_gui.py) ---
   # Multiplicative per-channel gains applied to the BGR crop before HSV/Lab
@@ -85,9 +84,9 @@ defects:
   imgsz: 1024
   conf: 0.25                 # lower threshold: defects are small objects
   iou: 0.7
-  rot_severe_pct: 3.0        # rot    >= 3%  -> SEVERE (veto); rot < 3% -> MINOR
-  scar_major_pct: 10.0       # scars  > 10% -> MAJOR (Grade B ceiling)
-  scar_severe_pct: 33.0      # scars  > 33% -> SEVERE (veto); scars <= 10% -> NONE
+  rot_severe_pct: 3        # rot    >= 3%  -> SEVERE (veto); rot < 3% -> MINOR
+  scar_major_pct: 10       # scars  > 10% -> MAJOR (Grade B ceiling)
+  scar_severe_pct: 33      # scars  > 33% -> SEVERE (veto); scars <= 10% -> NONE
 
 grading:
   confidence_floor: 0.5      # below this -> "low_confidence" flag

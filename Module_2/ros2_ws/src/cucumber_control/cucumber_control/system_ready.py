@@ -133,7 +133,7 @@ class SystemReady(Node):
         self._ready = False
         self._warned_timeout = False
 
-        # ── liveness probes ───────────────────────────────────────────────────
+        # Liveness probes
         self._move = ActionClient(self, MoveGroup, self._move_action)
         self._arm = ActionClient(self, FollowJointTrajectory, self._arm_action)
         self._gripper = ActionClient(
@@ -169,7 +169,7 @@ class SystemReady(Node):
             f"publishing READY on {self._ready_topic}"
         )
 
-    # ── probes ────────────────────────────────────────────────────────────────
+    # Probes
     def _on_joints(self, msg: JointState) -> None:
         if ARM_JOINTS.issubset(set(msg.name)):
             self._joints_seen = True
@@ -228,7 +228,7 @@ class SystemReady(Node):
 
         return missing
 
-    # ── loop ──────────────────────────────────────────────────────────────────
+    # Loop
     def _tick(self) -> None:
         missing = self._evaluate()
         if not missing:

@@ -12,12 +12,13 @@ The arm (``final_arm.urdf``) is a 6R cobot:
     joint_5     revolute  axis x   (forearm roll)
     tcp_joint   revolute  axis z   (wrist yaw)
 
-``solve_ik`` targets the TCP position ``(x, y, z)`` in ``base_link`` by solving
+``solve_ik`` normally targets the TCP position ``(x, y, z)`` in ``base_link`` by solving
 for the first four joints (yaw + the three parallel pitch joints) with a damped
 least-squares step on a finite-difference Jacobian, keeping ``joint_5`` /
 ``tcp_joint`` at fixed values (gripper roll/yaw) — a deliberately *simple* IK
 for the demo. ``move_group`` is never involved, so there is no planning scene
-or collision checking.
+or collision checking. An optional point attached to link_5 lets the autonomous
+controller target the open fingertip midpoint instead of the TCP.
 """
 from __future__ import annotations
 
@@ -47,6 +48,33 @@ ARM_JOINT_LIMITS = np.array([
 # in front (matches cocoabot's SRDF <group_state name="detect">).
 DETECT_POSE = np.array([0.0, 0.35, -0.55, -0.2, 0.0, 0.0])
 SCANNING_POSE = np.array([0.0, 1.0821, -1.2043, -1.1345, 0.0, 0.0])
+
+# CAD estimates of the finger ends, in each finger's own frame (metres).
+LEFT_FINGERTIP_XYZ = (0.159131, -0.003811, 0.015150)
+RIGHT_FINGERTIP_XYZ = (0.158700, 0.015944, 0.014850)
+
+
+def _point_xyz(value, name: str) -> np.ndarray:
+    point = np.asarray(value, dtype=float)
+    if point.shape != (3,) or not np.all(np.isfinite(point)):
+        raise ValueError(f"{name} must contain three finite numbers")
+    return point
+
+
+def fingertip_midpoint(
+    opening: float,
+    left_tip=LEFT_FINGERTIP_XYZ,
+    right_tip=RIGHT_FINGERTIP_XYZ,
+) -> np.ndarray:
+    """Find the open fingertips' midpoint in link_5, using the URDF joints."""
+    if not np.isfinite(opening):
+        raise ValueError("gripper opening must be finite")
+    left = _point_xyz(left_tip, "left_fingertip_xyz")
+    right = _point_xyz(right_tip, "right_fingertip_xyz")
+    # The left finger mimics the right angle, but its axis points the other way.
+    left_position = np.array([0.033, 0.020514, -0.04675]) + _axis_rot([0, 0, 1], opening)[:3, :3] @ left
+    right_position = np.array([0.033701, -0.01948, -0.04675]) + _axis_rot([0, 0, -1], opening)[:3, :3] @ right
+    return (left_position + right_position) / 2.0
 
 
 def _rot(rpy) -> np.ndarray:
@@ -105,6 +133,18 @@ def fk_position(angles) -> np.ndarray:
     return fk(angles)[:3, 3]
 
 
+def fk_grasp_position(angles, grasp_point_link5) -> np.ndarray:
+    """Transform a point attached to link_5 into base_link.
+
+    Both fingers attach to link_5, so tcp_joint must not rotate this point.
+    """
+    point = _point_xyz(grasp_point_link5, "grasp_point_link5")
+    transform = np.eye(4)
+    for (origin, rpy, axis), angle in zip(_JOINT_DEFS[:5], angles):
+        transform = transform @ _tf(origin, rpy) @ _axis_rot(axis, angle)
+    return transform[:3, :3] @ point + transform[:3, 3]
+
+
 def solve_ik(
     target,
     seed=None,
@@ -113,8 +153,13 @@ def solve_ik(
     tol=1e-5,
     damping=0.01,
     step_h=1e-5,
+    *,
+    grasp_point_link5=None,
 ) -> tuple[np.ndarray, bool]:
-    """Solve the TCP position IK for a target ``(x, y, z)`` in ``base_link``.
+    """Solve position IK for a target ``(x, y, z)`` in ``base_link``.
+
+    By default, target the existing TCP. Supply grasp_point_link5 to target
+    a point on the gripper instead, such as the open fingertip midpoint.
 
     Solves the first four joints (base yaw + the three parallel pitch joints)
     with damped least squares on a finite-difference Jacobian. Joints listed in
@@ -124,6 +169,11 @@ def solve_ik(
     Returns ``(angles, ok)`` where ``angles`` is the 6-joint solution and ``ok``
     is ``True`` if the position residual fell below ``tol``.
     """
+    point = None if grasp_point_link5 is None else _point_xyz(grasp_point_link5, "grasp_point_link5")
+
+    def position(angles):
+        return fk_position(angles) if point is None else fk_grasp_position(angles, point)
+
     if fixed is None:
         fixed = {4: 0.0, 5: 0.0}
 
@@ -136,7 +186,8 @@ def solve_ik(
     limits = ARM_JOINT_LIMITS
 
     for _ in range(max_iter):
-        residual = target - fk_position(q)
+        current_position = position(q)
+        residual = target - current_position
         if np.linalg.norm(residual) < tol:
             return q, True
 
@@ -144,7 +195,7 @@ def solve_ik(
         for k, i in enumerate(variable):
             q_plus = q.copy()
             q_plus[i] += step_h
-            jac[:, k] = (fk_position(q_plus) - fk_position(q)) / step_h
+            jac[:, k] = (position(q_plus) - current_position) / step_h
 
         # Damped least squares for the underdetermined 3 x n system.
         a = jac @ jac.T + damping * np.eye(3)

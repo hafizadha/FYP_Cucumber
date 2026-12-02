@@ -57,6 +57,7 @@ def test_load_maps_sections_to_settings(tmp_path):
     assert s["inference"]["conf"] == 0.8
     assert s["inference"]["retinaMasks"] is True
     assert s["curvature"]["crookedThreshold"] == 0.2
+    assert "straightThreshold" not in s["curvature"]
     assert s["colour"]["glareRejectPct"] == 40.0
     assert s["colour"]["yellowHMin"] == 12
     assert s["defects"]["scarSeverePct"] == 33.0

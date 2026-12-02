@@ -1,19 +1,7 @@
-"""Colour analysis — HSV two-zone gating with CIELAB confirmation.
+"""Grade cucumber colour using HSV and Lab values.
 
-Implements the design in ``docs/Viva_Defense/04_HSV_Color_Analysis.md``.
-
-Every non-background pixel inside the cucumber mask is classified into one of
-three mutually exclusive zones (priority-ordered):
-
-* **glare** (specular highlight): ``S <= 40`` AND ``V >= 150`` — excluded from
-  the colour percentages.
-* **yellow**: core ``H in [yellow_h_min, 20) & S >= 50``, or border
-  ``H in [20, 30) & S >= 100``; both additionally require ``b* > yellow_b_min``
-  (yellow opponent confirmation).
-* **green**: everything else.
-
-The yellow fraction drives the A/B/C colour grade.
-"""
+Ignore glare, find yellow pixels inside the cucumber mask, and use the
+yellow percentage to assign A, B, or C. White balance is optional."""
 from __future__ import annotations
 
 import cv2
@@ -26,26 +14,26 @@ _DEFAULT_CFG = load_config()
 
 def classify( hsv: np.ndarray, lab: np.ndarray, cfg: Config ) -> tuple[np.ndarray, np.ndarray]:
 
-    c = cfg.color
+    color_settings = cfg.color
     h, s, v = cv2.split(hsv) #Split to Hue, Saturation, Value
     _, _, b = cv2.split(lab) # Take only b* for confirmation
     b = b.astype(np.int16) - 128
 
     # Glare zone has low saturation and high value.
-    glare = (s <= c.glare_sat_max) & (v >= c.glare_val_min)
+    glare = (s <= color_settings.glare_sat_max) & (v >= color_settings.glare_val_min)
 
     # Yellow zone is two-part: core and border.
     core_yellow = (
-        (h >= c.yellow_h_min)
-        & (h < c.yellow_core_h_max)
-        & (s >= c.yellow_core_s_min)
-        & (b > c.yellow_b_min)
+        (h >= color_settings.yellow_h_min)
+        & (h < color_settings.yellow_core_h_max)
+        & (s >= color_settings.yellow_core_s_min)
+        & (b > color_settings.yellow_b_min)
     )
     border_yellow = (
-        (h >= c.yellow_core_h_max)
-        & (h < c.yellow_border_h_max)
-        & (s >= c.yellow_border_s_min)
-        & (b > c.yellow_b_min)
+        (h >= color_settings.yellow_core_h_max)
+        & (h < color_settings.yellow_border_h_max)
+        & (s >= color_settings.yellow_border_s_min)
+        & (b > color_settings.yellow_b_min)
     )
     yellow = core_yellow | border_yellow
 
@@ -59,10 +47,10 @@ def apply_white_balance(bgr: np.ndarray, cfg: Config = _DEFAULT_CFG) -> np.ndarr
     colour before HSV/Lab conversion. A no-op when ``color.white_balance.enabled``
     is false. The shared Orbbec driver's auto-white-balance is never touched.
     """
-    wb = cfg.color.white_balance
-    if not wb.enabled:
+    white_balance = cfg.color.white_balance
+    if not white_balance.enabled:
         return bgr
-    gains = np.array([wb.g_b, wb.g_g, wb.g_r], dtype=np.float32)
+    gains = np.array([white_balance.g_b, white_balance.g_g, white_balance.g_r], dtype=np.float32)
     return np.clip(bgr.astype(np.float32) * gains, 0, 255).astype(np.uint8)
 
 
@@ -90,8 +78,8 @@ def grade_cucumber(roi_bgra: np.ndarray, cfg: Config = _DEFAULT_CFG) -> dict:
     bgr = apply_white_balance(bgr, cfg)
 
     if cfg.color.edge_erode > 0:
-        k = cfg.color.edge_erode
-        kernel = np.ones((2 * k + 1, 2 * k + 1), dtype=np.uint8)
+        erode_pixels = cfg.color.edge_erode
+        kernel = np.ones((2 * erode_pixels + 1, 2 * erode_pixels + 1), dtype=np.uint8)
         mask = cv2.erode(mask.astype(np.uint8), kernel).astype(bool)
 
     total = int(mask.sum())

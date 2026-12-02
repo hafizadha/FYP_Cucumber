@@ -61,7 +61,7 @@ def _bridge_on_ready(context, bridge_node):
 def generate_launch_description() -> LaunchDescription:
     actions = []
 
-    # ── low-level servo board driver (external package, cocoabot_ws) ───────────
+    # Low-level servo board driver (external package, cocoabot_ws)
     try:
         controller_share = get_package_share_directory("ros_robot_controller")
         actions.append(
@@ -79,7 +79,7 @@ def generate_launch_description() -> LaunchDescription:
             )
         )
 
-    # ── joint-state -> bus-servo bridge (cocoabot's robot_arm_controller) ──────
+    # Joint-state -> bus-servo bridge (cocoabot's robot_arm_controller)
     bridge = None
     try:
         get_package_share_directory("ros_robot_controller")

@@ -1,25 +1,8 @@
 #!/usr/bin/env python3
-"""demo_controller — simplified viva-demo sort loop (all joints hardcoded).
+"""Sort cucumbers using fixed joint poses.
 
-Unlike ``sort_controller`` (which uses MoveIt IK to reach the cucumber), this
-node drives the arm **directly** to the ros2_control FollowJointTrajectory
-action servers using a fixed sequence of HARDCODED joint poses. move_group is
-never called, so there is no IK, no planning scene and no collision checking.
-
-Loop::
-
-    INIT     -> wait /cucumber/system_ready + JTC servers -> move to `scanning`
-    SCANNING -> scan_enable=true; wait for a GradeResult (A/B/C, conf >= floor)
-    SORTING  -> scan_enable=false; open -> pick -> close -> lift ->
-                sort_to_bin_<grade> -> open -> return to `scanning`
-             -> SCANNING (next cucumber)
-
-The cucumber is assumed to sit in a FIXED tray slot, so ``pick`` is a constant
-joint pose (tune in ``config/demo.yaml``). Vision still runs and only
-selects the bin. ``GradeResult.pick_xyz`` is ignored.
-
-Safety: no valid grade => no motion.
-"""
+The grade selects the bin; the pick position is fixed. Commands go directly
+to the arm and gripper trajectory controllers, without MoveIt planning."""
 from __future__ import annotations
 
 import signal
@@ -146,7 +129,7 @@ class DemoController(Node):
     def _on_grade(self, msg: GradeResult) -> None:
         self._grade = msg
 
-    # ── readiness ─────────────────────────────────────────────────────────────
+    # Readiness
 
     def _wait_ready(self) -> bool:
         if not self._wait_for_ready:
@@ -187,23 +170,23 @@ class DemoController(Node):
                 return False
         return False
 
-    # ── direct JTC motion ─────────────────────────────────────────────────────
+    # Direct JTC motion
 
     def _move_joints(
         self, client: ActionClient, joint_names: list[str], values: list[float],
         duration: float, label: str,
     ) -> bool:
         goal = FollowJointTrajectory.Goal()
-        traj = JointTrajectory()
-        traj.joint_names = joint_names
-        pt = JointTrajectoryPoint()
-        pt.positions = [float(v) for v in values]
+        trajectory = JointTrajectory()
+        trajectory.joint_names = joint_names
+        trajectory_point = JointTrajectoryPoint()
+        trajectory_point.positions = [float(v) for v in values]
         sec = int(duration)
-        pt.time_from_start = builtin_interfaces.msg.Duration(
+        trajectory_point.time_from_start = builtin_interfaces.msg.Duration(
             sec=sec, nanosec=int((duration - sec) * 1e9)
         )
-        traj.points = [pt]
-        goal.trajectory = traj
+        trajectory.points = [trajectory_point]
+        goal.trajectory = trajectory
 
         send_future = client.send_goal_async(goal)
         rclpy.spin_until_future_complete(self, send_future)
@@ -262,7 +245,7 @@ class DemoController(Node):
             return None
         return msg
 
-    # ── FSM ───────────────────────────────────────────────────────────────────
+    # FSM
 
     def run(self) -> None:
         if not self._wait_ready():

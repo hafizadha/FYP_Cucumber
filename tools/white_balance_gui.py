@@ -60,7 +60,7 @@ GAIN_SMOOTH = 10          # frames averaged for stability/jitter
 DEMO_CAST_BGR = np.array([0.82, 1.0, 1.18], dtype=np.float32)  # warm illuminant
 
 
-# ── white-balance math ────────────────────────────────────────────────────────
+# White-balance math
 
 def compute_gains(mean_bgr: tuple[float, float, float]) -> tuple[float, float, float]:
     """Return ``(g_b, g_g, g_r)`` green-normalised so that ``card * gains`` is
@@ -75,7 +75,7 @@ def apply_gains(bgr: np.ndarray, gains: tuple[float, float, float]) -> np.ndarra
     return np.clip(bgr.astype(np.float32) * np.asarray(gains, np.float32), 0, 255).astype(np.uint8)
 
 
-# ── config read/write (comment-preserving) ────────────────────────────────────
+# Config read/write (comment-preserving)
 
 def load_current_white_balance() -> tuple[bool, float, float, float]:
     wb = load_config().color.white_balance
@@ -112,7 +112,7 @@ def save_white_balance(enabled: bool, g_b: float, g_g: float, g_r: float) -> Non
     CONFIG_PATH.write_text(text)
 
 
-# ── frame sources ─────────────────────────────────────────────────────────────
+# Frame sources
 
 def decode_image_msg(msg) -> np.ndarray | None:
     """Decode a ``sensor_msgs/Image`` to BGR using numpy (no cv_bridge)."""
@@ -179,7 +179,7 @@ def demo_frame_thread(q: queue.Queue) -> None:
         time.sleep(1 / 15)
 
 
-# ── tkinter application ───────────────────────────────────────────────────────
+# Tkinter application
 
 class WhiteBalanceApp:
     def __init__(self, root: tk.Tk, frame_q: queue.Queue) -> None:
@@ -204,7 +204,7 @@ class WhiteBalanceApp:
 
         self._build_ui()
 
-    # ── UI construction ───────────────────────────────────────────────────────
+    # UI construction
     def _build_ui(self) -> None:
         self.root.title("White Balance Calibration (Orbbec)")
         self.canvas = tk.Canvas(self.root, width=DISPLAY_MAX[0], height=DISPLAY_MAX[1],
@@ -238,7 +238,7 @@ class WhiteBalanceApp:
         self.canvas.bind("<ButtonRelease-1>", self._on_release)
         self.root.bind("<Key>", self._on_key)
 
-    # ── mouse handling (display coords -> original coords) ────────────────────
+    # Mouse handling (display coords -> original coords)
     def _to_orig(self, x: float, y: float) -> tuple[int, int]:
         return int(x / self.scale), int(y / self.scale)
 
@@ -294,7 +294,7 @@ class WhiteBalanceApp:
         elif k == "r":
             self.on_clear()
 
-    # ── actions ───────────────────────────────────────────────────────────────
+    # Actions
     def on_save(self) -> None:
         g_b, g_g, g_r = self.gains
         save_white_balance(True, g_b, g_g, g_r)
@@ -311,7 +311,7 @@ class WhiteBalanceApp:
         self.gain_history.clear()
         self.gains = (1.0, 1.0, 1.0)
 
-    # ── main loop ─────────────────────────────────────────────────────────────
+    # Main loop
     def _update(self) -> None:
         try:
             while True:

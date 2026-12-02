@@ -141,7 +141,7 @@ class DashboardBridge(Node):
     def __init__(self) -> None:
         super().__init__("dashboard_bridge")
 
-        # ── server ────────────────────────────────────────────────────────────
+        # Server
         self.declare_parameter("bind_host", "0.0.0.0")
         self.declare_parameter("http_port", 8000)
         self.declare_parameter("ws_port", 8765)
@@ -153,7 +153,7 @@ class DashboardBridge(Node):
         self.declare_parameter("frame_throttle_hz", 5.0)
         self.declare_parameter("detection_stale_s", 2.0)
 
-        # ── topics ────────────────────────────────────────────────────────────
+        # Topics
         self.declare_parameter("live_frame_topic", DEFAULT_RAW_FRAME_TOPIC)
         self.declare_parameter("detections_topic", "/cucumber/detections")
         self.declare_parameter("grade_topic", "/cucumber/grade_result")
@@ -162,7 +162,7 @@ class DashboardBridge(Node):
         self.declare_parameter("defect_topic", "/cucumber/defect_result")
         self.declare_parameter("scan_enable_topic", "/cucumber/scan_enable")
 
-        # ── storage ───────────────────────────────────────────────────────────
+        # Storage
         # Empty => resolve under the repository (Module_2/output/...).
         self.declare_parameter("analysis_output_dir", "")
         # Empty => <repo>/Module_2/output/cucumber.db.
@@ -223,7 +223,7 @@ class DashboardBridge(Node):
         )
         self._store = RecordStore(self._db_path)
 
-        # ── state ─────────────────────────────────────────────────────────────
+        # State
         self._lock = threading.Lock()
         self._curv: dict[str, dict] = {}
         self._colour: dict[str, dict] = {}
@@ -242,7 +242,7 @@ class DashboardBridge(Node):
         self._servers: list[uvicorn.Server] = []
         self._threads: list[threading.Thread] = []
 
-        # ── subscriptions ─────────────────────────────────────────────────────
+        # Subscriptions
         self.create_subscription(
             Image, self._live_frame_topic,
             self._on_live_frame, qos_profile_sensor_data,
@@ -287,7 +287,7 @@ class DashboardBridge(Node):
                 "repository root not found; using home-directory output paths."
             )
 
-    # ── ROS callbacks ─────────────────────────────────────────────────────────
+    # ROS callbacks
 
     def _on_live_frame(self, msg: Image) -> None:
         now = time.monotonic()
@@ -341,12 +341,12 @@ class DashboardBridge(Node):
         self._set_arm(ARM_IDLE if msg.data else ARM_SORTING)
 
     def _on_grade(self, msg: GradeResult) -> None:
-        iid = str(msg.instance_id)
+        instance_id = str(msg.instance_id)
         stamp = msg.header.stamp
         with self._lock:
-            curvature = self._curv.get(iid)
-            colour = self._colour.get(iid)
-            defects = self._defect.get(iid)
+            curvature = self._curv.get(instance_id)
+            colour = self._colour.get(instance_id)
+            defects = self._defect.get(instance_id)
 
         record_id = self._store.next_record_id(self._id_prefix)
         pick = {
@@ -355,7 +355,7 @@ class DashboardBridge(Node):
             "z": float(msg.pick_xyz.z),
             "angle_rad": float(msg.pick_angle_rad),
         }
-        images, image_blobs = self._collect_images(iid, record_id)
+        images, image_blobs = self._collect_images(instance_id, record_id)
         record = build_record(
             record_id=record_id,
             timestamp=iso_from_stamp(stamp.sec, stamp.nanosec),
@@ -392,7 +392,7 @@ class DashboardBridge(Node):
             if stale:
                 self._instance_ids = []
 
-    # ── helpers ───────────────────────────────────────────────────────────────
+    # Helpers
 
     def _public_base(self) -> str:
         return f"http://{self._public_host}:{self._http_port}"
@@ -435,7 +435,7 @@ class DashboardBridge(Node):
         if changed:
             self._broadcast({"type": "arm", "status": status})
 
-    # ── FastAPI app ───────────────────────────────────────────────────────────
+    # FastAPI app
 
     def _create_app(self) -> FastAPI:
         app = FastAPI(title="cucumber dashboard bridge")
@@ -542,7 +542,6 @@ class DashboardBridge(Node):
             self._add_client(client)
             try:
                 await ws.send_json({"type": "connect"})
-                latest = self._store.latest_record(self._public_base())
                 with self._lock:
                     status = self._arm_status
                     seq = self._live_frame_seq
@@ -552,8 +551,6 @@ class DashboardBridge(Node):
                     await ws.send_json(
                         {"type": "frame", "frame": {"url": self._live_url(seq), "instanceIds": []}}
                     )
-                if latest is not None:
-                    await ws.send_json({"type": "grade", "record": latest})
                 while True:
                     await ws.receive_text()
             except WebSocketDisconnect:
@@ -565,7 +562,7 @@ class DashboardBridge(Node):
 
         return app
 
-    # ── WebSocket fan-out (called from the ROS executor threads) ──────────────
+    # WebSocket fan-out (called from the ROS executor threads)
 
     def _add_client(self, client: dict) -> None:
         with self._lock:
@@ -588,7 +585,7 @@ class DashboardBridge(Node):
             with self._lock:
                 self._ws_clients = [c for c in self._ws_clients if c not in dead]
 
-    # ── lifecycle ─────────────────────────────────────────────────────────────
+    # Lifecycle
 
     def _start_servers(self) -> None:
         ports = [self._http_port]

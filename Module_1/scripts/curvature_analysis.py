@@ -1,21 +1,8 @@
-"""Curvature analysis — spine extraction, tip detection and curvature scoring.
+"""Measure cucumber curvature from its mask.
 
-Single-module pipeline for the cucumber curvature criterion:
-
-1. Skeletonise the mask and take the longest end-to-end graph path (``skan``
-   + SciPy), including paths that cross skeleton junctions.
-2. Fit a local tangent at each endpoint (OpenCV), then extend it until the
-   first mask boundary. Skeleton endpoints alone stop short of rounded tips.
-3. Build the tip-to-tip spine from the skeleton path, resample to uniform
-   arc-length spacing, and re-smooth, re-anchoring the ends to the exact tips.
-4. Score curvature as the RMS perpendicular deviation of the spine from the
-   tip-to-tip chord, normalised by chord length (``ratio = rms / chord``).
-
-Categories (thresholds from ``config.yaml``)::
-
-    STRAIGHT  ratio < crooked_threshold
-    CROOKED   ratio >= crooked_threshold
-"""
+Find the longest skeleton path, extend it to the tips, and smooth the spine.
+The score is RMS distance from the tip-to-tip line divided by its length.
+A score below crooked_threshold is STRAIGHT; otherwise it is CROOKED."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -62,10 +49,10 @@ class CucumberMetrics:
 
 def _moving_average(path: np.ndarray, window: int) -> np.ndarray:
     """Box-filter smooth a (n, 2) polyline with a single library call."""
-    n = len(path)
-    if window <= 1 or n < 3:
+    point_count = len(path)
+    if window <= 1 or point_count < 3:
         return path.astype(np.float64)
-    return uniform_filter1d(path.astype(np.float64), min(window, n), axis=0, mode="nearest")
+    return uniform_filter1d(path.astype(np.float64), min(window, point_count), axis=0, mode="nearest")
 
 
 def _extract_spine(mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -169,8 +156,8 @@ def _resample_uniform(
     total = float(cum[-1])
     if total <= 0:
         return points
-    n = max(2, int(round(total / spacing)) + 1)
-    t = np.linspace(0.0, total, n)
+    point_count = max(2, int(round(total / spacing)) + 1)
+    t = np.linspace(0.0, total, point_count)
     return np.column_stack(
         [np.interp(t, cum, points[:, 0]), np.interp(t, cum, points[:, 1])]
     )
@@ -198,25 +185,25 @@ def _evaluate_chord(tip_a, tip_b, path: np.ndarray) -> dict:
     """
     tip_a = np.asarray(tip_a, np.float64)
     tip_b = np.asarray(tip_b, np.float64)
-    d = tip_b - tip_a
-    chord = float(np.linalg.norm(d))
+    chord_vector = tip_b - tip_a
+    chord = float(np.linalg.norm(chord_vector))
     if chord < 1e-9:
         return {"chord": 0.0, "rms": 0.0, "ratio": 0.0, "length": 0.0}
-    u = d / chord
-    v = path - tip_a
-    perp = v[:, 0] * u[1] - v[:, 1] * u[0]
-    rms = float(np.sqrt(np.mean(perp ** 2)))
+    chord_direction = chord_vector / chord
+    offsets_from_tip = path - tip_a
+    perpendicular_distances = offsets_from_tip[:, 0] * chord_direction[1] - offsets_from_tip[:, 1] * chord_direction[0]
+    rms = float(np.sqrt(np.mean(perpendicular_distances ** 2)))
     ratio = rms / chord
-    sp = path.copy()
+    spine = path.copy()
     # Assign tips to the nearest spine end so the re-anchored spine is ordered
     # end-to-end (avoids a criss-cross path that would inflate the arc length).
-    if np.linalg.norm(tip_a - sp[0]) + np.linalg.norm(tip_b - sp[-1]) <= (
-        np.linalg.norm(tip_b - sp[0]) + np.linalg.norm(tip_a - sp[-1])
+    if np.linalg.norm(tip_a - spine[0]) + np.linalg.norm(tip_b - spine[-1]) <= (
+        np.linalg.norm(tip_b - spine[0]) + np.linalg.norm(tip_a - spine[-1])
     ):
-        sp[0], sp[-1] = tip_a, tip_b
+        spine[0], spine[-1] = tip_a, tip_b
     else:
-        sp[0], sp[-1] = tip_b, tip_a
-    length = float(np.sum(np.linalg.norm(np.diff(sp, axis=0), axis=1)))
+        spine[0], spine[-1] = tip_b, tip_a
+    length = float(np.sum(np.linalg.norm(np.diff(spine, axis=0), axis=1)))
     return {"chord": chord, "rms": rms, "ratio": ratio, "length": length}
 
 
@@ -258,11 +245,11 @@ def analyze_mask(mask: np.ndarray, roi_bgr: np.ndarray | None = None) -> Cucumbe
     spine_length = float(chord_metrics["length"])
 
     # Perpendicular deviations (same tip-to-tip chord) — cached for the heatmap.
-    d = tip_b - tip_a
+    chord_vector = tip_b - tip_a
     if chord > 1e-9:
-        u = d / chord
-        v = spine - tip_a
-        perpendicular = v[:, 0] * u[1] - v[:, 1] * u[0]
+        chord_direction = chord_vector / chord
+        offsets_from_tip = spine - tip_a
+        perpendicular = offsets_from_tip[:, 0] * chord_direction[1] - offsets_from_tip[:, 1] * chord_direction[0]
     else:
         perpendicular = np.zeros(len(spine))
 
@@ -293,20 +280,20 @@ def plot_curvature_summary(
     """
     import matplotlib.pyplot as plt
 
-    src = original if original is not None else metrics.original_bgr
-    rgb = cv2.cvtColor(src, cv2.COLOR_BGR2RGB)
-    ep_a, ep_b = metrics.endpoints
+    source_image = original if original is not None else metrics.original_bgr
+    rgb = cv2.cvtColor(source_image, cv2.COLOR_BGR2RGB)
+    first_tip, second_tip = metrics.endpoints
 
     fig, ax = plt.subplots(figsize=(4, 4))
     ax.imshow(rgb, alpha=0.6)
-    ax.plot([ep_a[1], ep_b[1]], [ep_a[0], ep_b[0]], "--", color="gray",
+    ax.plot([first_tip[1], second_tip[1]], [first_tip[0], second_tip[0]], "--", color="gray",
             linewidth=1.5, label="Tip-to-tip Chord")
     ax.plot(metrics.path[:, 1], metrics.path[:, 0], "r-", linewidth=2, label="Spine")
-    sc = ax.scatter(
+    heatmap = ax.scatter(
         metrics.path[:, 1], metrics.path[:, 0],
         c=np.abs(metrics.perp_distances), cmap="hot", s=8,
     )
-    plt.colorbar(sc, ax=ax, fraction=0.046, label="|deviation| (px)")
+    plt.colorbar(heatmap, ax=ax, fraction=0.046, label="|deviation| (px)")
     tip_a, tip_b = metrics.tips
     ax.plot([tip_a[1], tip_b[1]], [tip_a[0], tip_b[0]], "go", markersize=8, label="Tips")
     ax.set_title(

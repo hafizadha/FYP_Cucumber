@@ -10,19 +10,19 @@ CFG = load_config()
 
 
 def main() -> None:
-    t = CFG.training
-    last_checkpoint = t.project_dir / t.cucumber_run / "weights" / "last.pt"
+    training_settings = CFG.training
+    last_checkpoint = training_settings.project_dir / training_settings.cucumber_run / "weights" / "last.pt"
 
     if last_checkpoint.exists():
         model = YOLO(str(last_checkpoint))
         model.train(resume=True)
     else:
-        model = YOLO(t.cucumber_base)
+        model = YOLO(training_settings.cucumber_base)
 
         model.train(
-            data=str(t.cucumber_dataset),
-            project=str(t.project_dir),
-            name=t.cucumber_run,
+            data=str(training_settings.cucumber_dataset),
+            project=str(training_settings.project_dir),
+            name=training_settings.cucumber_run,
 
             # Training parameters
             epochs=250,

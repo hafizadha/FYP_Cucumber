@@ -21,12 +21,12 @@ def get_defect_model(cfg: Config = _DEFAULT_CFG) -> YOLO:
 
 
 def _categorize(rot_pct: float, scar_pct: float, cfg: Config) -> str:
-    d = cfg.defects
-    if rot_pct >= d.rot_severe_pct or scar_pct > d.scar_severe_pct:
+    defect_settings = cfg.defects
+    if rot_pct >= defect_settings.rot_severe_pct or scar_pct > defect_settings.scar_severe_pct:
         return "SEVERE"
     if rot_pct > 0.0:
         return "MINOR"
-    if scar_pct > d.scar_major_pct:
+    if scar_pct > defect_settings.scar_major_pct:
         return "MAJOR"
     return "NONE"
 
@@ -53,7 +53,7 @@ def analyze_defects(
         annotated crop) when ``include_vis`` is true.
     """
     cuke_mask = np.asarray(cuke_mask, dtype=bool)
-    cuke_area = int(cuke_mask.sum())
+    cucumber_area = int(cuke_mask.sum())
 
     result = model.predict(
         source=roi_bgr,
@@ -65,21 +65,21 @@ def analyze_defects(
     )[0]
     detections = sv.Detections.from_ultralytics(result)
 
-    rot_area = 0.0
-    scar_area = 0.0
+    rot_pixel_count = 0.0
+    scar_pixel_count = 0.0
 
-    if cuke_area > 0 and len(detections) > 0 and detections.mask is not None:
+    if cucumber_area > 0 and len(detections) > 0 and detections.mask is not None:
         for i in range(len(detections)):
-            cls = int(detections.class_id[i])
+            class_id = int(detections.class_id[i])
             defect_mask = detections.mask[i].astype(bool) & cuke_mask
             area = float(defect_mask.sum())
-            if cls == CLASS_ROT:
-                rot_area += area
-            elif cls == CLASS_SCAR:
-                scar_area += area
+            if class_id == CLASS_ROT:
+                rot_pixel_count += area
+            elif class_id == CLASS_SCAR:
+                scar_pixel_count += area
 
-    rot_pct = (rot_area / cuke_area * 100.0) if cuke_area else 0.0
-    scar_pct = (scar_area / cuke_area * 100.0) if cuke_area else 0.0
+    rot_pct = (rot_pixel_count / cucumber_area * 100.0) if cucumber_area else 0.0
+    scar_pct = (scar_pixel_count / cucumber_area * 100.0) if cucumber_area else 0.0
 
     out = {
         "category": _categorize(rot_pct, scar_pct, cfg),
