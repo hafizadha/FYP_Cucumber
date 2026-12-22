@@ -12,7 +12,7 @@ workspace. No robot hardware is started by the verification commands below.
 | Camera and registered depth | Original camera topics and rates | No raw depth subscription |
 | Colour for inference | Forward the latest original image, at most 15 Hz | Subscribe to `/cucumber/inference/image_raw` |
 | Segmentation and grading | Existing remote detection/depth exchange | Original model, 1024 inference size, thresholds and masks |
-| Live dashboard | No extra robot camera subscription required | Render at most 5 Hz, only with a subscriber |
+| Live dashboard | No extra robot camera subscription required | Serve the YOLO-annotated preview at up to 15 FPS |
 | Defect model | Not loaded by the split robot launch | Keep resident between cucumbers |
 | Arm and TF | Existing local controllers and transforms | No hardware drivers |
 
@@ -66,11 +66,10 @@ this optimization. `ROS_LOCALHOST_ONLY` must not be `1` for cross-machine ROS.
    ```bash
    ./scripts/run_laptop_dashboard.sh
    ```
-   This starts telemetry on the laptop and consumes the raw forwarded colour
-   stream `/cucumber/inference/image_raw`, so the live preview does not stall
-   when YOLO inference is slow or scanning is muted. It reads the grading images
-   from the same laptop output directory. Do not also start a second bridge on
-   the same ports.
+   This starts telemetry on the laptop and serves the YOLO-annotated preview
+   from /cucumber/vis_frame. The feed can slow down during inference and pauses
+   while scanning is disabled. The bridge reads grading images from the same
+   laptop output directory. Run one bridge per port pair.
 4. **Laptop browser:** start the existing dashboard (`npm run dev` in
    `cucumber-dashboard`) and set its API to `http://localhost:8000` and WebSocket
    to `ws://localhost:8765/live` when connecting directly to the ROS bridge.
@@ -102,8 +101,8 @@ curl -s http://localhost:8000/health
 ```
 
 Expected bounds: forwarded colour at most 15 Hz; detections at most 15 Hz
-when scanning and an object is detected; preview at most 5 Hz while a preview
-subscriber is present. Rates can be lower with slow inference or an idle camera.
+when scanning and an object is detected. The dashboard targets up to 15 FPS
+and can only update as fast as the annotated frames arrive.
 Detection absence during sorting is intentional. Confirm a full detect → settle
 → grade → sort cycle, record images, and re-arming with the real hardware.
 
@@ -145,8 +144,7 @@ names are supported; `forward_color_topic` changes the output topic if needed.
 The standalone `run_module1.sh` flow remains separate and does not automatically
 start the new forwarder.
 
-To restore full-rate previews, pass `vis_rate_hz:=0.0` to laptop perception and
-`-p frame_throttle_hz:=0.0` to the laptop dashboard script. To restore defect
+To remove the preview cap, pass `-p frame_throttle_hz:=0.0` to the laptop dashboard script. To restore defect
 idle unloading, pass `defect_model_idle_unload_s:=30.0` to laptop perception.
 These are runtime options; no branch switch is needed.
 

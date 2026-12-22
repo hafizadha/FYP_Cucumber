@@ -11,7 +11,7 @@ in its ``src/api/client.ts``:
           GET  /analytics?days=7     -> aggregated grading analytics
           GET  /settings/thresholds  -> ThresholdSettings
           PUT  /settings/thresholds  -> persist to Module_1/config.yaml
-          GET  /media/live.jpg       -> latest raw camera frame (JPEG)
+          GET  /media/live.jpg       -> latest annotated camera frame (JPEG)
           GET  /media/records/{id}/{kind}
                                      -> record image BLOB (from SQLite)
     WS    /live                      -> {type: connect|disconnect|frame|grade|arm}
@@ -73,7 +73,7 @@ from cucumber_telemetry.storage import RecordStore
 from cucumber_telemetry.thresholds import load_thresholds, save_thresholds
 
 
-DEFAULT_RAW_FRAME_TOPIC = "/camera/color/image_raw"
+DEFAULT_LIVE_FRAME_TOPIC = "/cucumber/vis_frame"
 
 
 def _is_raw_image_topic(topic: str) -> bool:
@@ -82,17 +82,12 @@ def _is_raw_image_topic(topic: str) -> bool:
     return name.endswith("image_raw") and "vis" not in name
 
 
-def _raw_frame_topic(configured: str) -> str:
-    """Live feed is always raw camera pixels, never an annotated preview.
-
-    ``/cucumber/vis_frame`` is rendered inside cucumber_seg_node and therefore
-    freezes whenever YOLO is slow or the scan latch mutes inference. Reject any
-    such topic and fall back to the robot's raw colour stream.
-    """
-    topic = (configured or "").strip()
-    if topic and _is_raw_image_topic(topic):
+def _select_live_frame_topic(configured: str) -> str:
+    """Use the segmentation preview by default and allow raw camera overrides."""
+    topic = configured.strip()
+    if _is_raw_image_topic(topic):
         return topic
-    return DEFAULT_RAW_FRAME_TOPIC
+    return DEFAULT_LIVE_FRAME_TOPIC
 
 
 def _find_repo_root() -> Path | None:
@@ -151,11 +146,11 @@ class DashboardBridge(Node):
         self.declare_parameter("history_max", 200)
         self.declare_parameter("jpeg_quality", 70)
         self.declare_parameter("preview_max_width", 640)
-        self.declare_parameter("frame_throttle_hz", 8.0)
+        self.declare_parameter("frame_throttle_hz", 15.0)
         self.declare_parameter("detection_stale_s", 2.0)
 
         # Topics
-        self.declare_parameter("live_frame_topic", DEFAULT_RAW_FRAME_TOPIC)
+        self.declare_parameter("live_frame_topic", DEFAULT_LIVE_FRAME_TOPIC)
         self.declare_parameter("detections_topic", "/cucumber/detections")
         self.declare_parameter("grade_topic", "/cucumber/grade_result")
         self.declare_parameter("curvature_topic", "/cucumber/curvature_result")
@@ -187,12 +182,11 @@ class DashboardBridge(Node):
         self._cors = list(self.get_parameter("cors_origins").value)
 
         configured_topic = str(self.get_parameter("live_frame_topic").value)
-        self._live_frame_topic = _raw_frame_topic(configured_topic)
+        self._live_frame_topic = _select_live_frame_topic(configured_topic)
         if self._live_frame_topic != configured_topic.strip():
             self.get_logger().warn(
-                f"live_frame_topic='{configured_topic}' is not a raw camera "
-                f"stream; using '{self._live_frame_topic}' instead. The live "
-                "feed never uses the YOLO-annotated /cucumber/vis_frame."
+                f"Unsupported live_frame_topic='{configured_topic}'; "
+                f"using '{self._live_frame_topic}' instead."
             )
 
         repo = _find_repo_root()
@@ -238,7 +232,7 @@ class DashboardBridge(Node):
         self._arm_status = ARM_IDLE
         self._instance_ids: list[str] = []
         self._last_detection = 0.0
-        self._last_frame_broadcast = 0.0
+        self._next_frame_at = 0.0
         # NOTE: do not name this ``_clients`` — rclpy.node.Node owns that name
         # for its service clients and the executor would iterate our dicts.
         self._ws_clients: list[dict] = []
@@ -285,7 +279,7 @@ class DashboardBridge(Node):
             f"dashboard_bridge up: REST http://{self._bind_host}:{self._http_port} "
             f"| WS ws://{self._bind_host}:{self._ws_port}/live "
             f"| public http://{self._public_host}:{self._http_port} "
-            f"| raw live feed {self._live_frame_topic}"
+            f"| live feed {self._live_frame_topic}"
         )
         if repo is None:
             self.get_logger().warn(
@@ -299,7 +293,8 @@ class DashboardBridge(Node):
         # Throttle before allocating/converting the full image, not just the
         # WebSocket event. The cached JPEG then stays valid between previews.
         with self._lock:
-            if now - self._last_frame_broadcast < self._frame_period:
+            # Allow slight arrival jitter when the input matches the preview rate.
+            if now + 0.1 * self._frame_period < self._next_frame_at:
                 return
         frame = _imgmsg_to_bgr(msg)
         if frame is None:
@@ -308,7 +303,7 @@ class DashboardBridge(Node):
             self._live_frame = frame
             self._live_frame_seq += 1
             seq = self._live_frame_seq
-            self._last_frame_broadcast = now
+            self._next_frame_at = max(self._next_frame_at, now) + self._frame_period
             ids = list(self._instance_ids)
         self._broadcast({"type": "frame", "frame": {"url": self._live_url(seq), "instanceIds": ids}})
 

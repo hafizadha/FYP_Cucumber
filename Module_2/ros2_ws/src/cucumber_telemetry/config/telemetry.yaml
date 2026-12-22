@@ -27,16 +27,13 @@
     # Downscale the browser preview before encoding. 0 = source width.
     preview_max_width: 640
     # Live-frame event cadence pushed to the dashboard (Hz). 0 = every frame.
-    frame_throttle_hz: 8.0
+    frame_throttle_hz: 15.0
     # Drop a stale instance id from the live overlay after this long (s).
     detection_stale_s: 2.0
 
     # ── topics ────────────────────────────────────────────────────────────────
-    # Raw camera stream for the live dashboard feed. This must always be an
-    # unmodified camera topic (e.g. /camera/color/image_raw on the robot or
-    # /cucumber/inference/image_raw on the laptop). Annotated preview topics
-    # such as /cucumber/vis_frame are rejected by dashboard_bridge.
-    live_frame_topic: /camera/color/image_raw
+    # Annotated frames published by cucumber_seg_node when publish_vis is enabled.
+    live_frame_topic: /cucumber/vis_frame
     detections_topic: /cucumber/detections
     grade_topic: /cucumber/grade_result
     curvature_topic: /cucumber/curvature_result

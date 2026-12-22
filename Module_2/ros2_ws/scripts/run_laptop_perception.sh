@@ -6,12 +6,9 @@
 #   CUCUMBER_DEVICE=cpu ./scripts/run_laptop_perception.sh
 # Stop an old launch with Ctrl+C before starting another.
 #
-# The dashboard is separate; run it yourself on this laptop with:
-#   ros2 run cucumber_telemetry dashboard_bridge --ros-args \
-#     -p live_frame_topic:=/cucumber/inference/image_raw -p public_host:=127.0.0.1
-#
-# Use the raw forwarded colour stream for the live feed, not /cucumber/vis_frame:
-# the annotated preview is produced by YOLO and stalls when inference is slow.
+# Run ./scripts/run_laptop_dashboard.sh to serve the annotated /cucumber/vis_frame
+# preview to the browser. The preview updates with inference and pauses
+# when scanning is disabled.
 #
 # ORBBEC_WS and COCOABOT_WS are robot-only and are NOT sourced here.
 
@@ -39,7 +36,7 @@ exec ros2 launch cucumber_perception perception.launch.py \
   run_depth:=false \
   publish_vis:=true \
   "${_device_args[@]}" \
-  vis_rate_hz:=5.0 \
+  vis_rate_hz:=0.0 \
   defect_model_idle_unload_s:=0.0 \
   process_rate_hz:=15.0 \
   save_output_images:=true \
