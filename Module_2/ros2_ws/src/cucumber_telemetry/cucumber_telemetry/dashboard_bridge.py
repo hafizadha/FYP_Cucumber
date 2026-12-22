@@ -39,6 +39,8 @@ import mimetypes
 import socket
 import threading
 import time
+from collections import deque
+from contextlib import suppress
 from pathlib import Path
 
 import cv2
@@ -47,6 +49,7 @@ import rclpy
 import uvicorn
 from fastapi import FastAPI, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, qos_profile_sensor_data
@@ -74,6 +77,59 @@ from cucumber_telemetry.thresholds import load_thresholds, save_thresholds
 
 
 DEFAULT_LIVE_FRAME_TOPIC = "/cucumber/vis_frame"
+LIVE_FRAME_MAX_AGE_S = 4.0
+LIVE_SEND_TIMEOUT_S = 5.0
+LIVE_MAX_QUEUED_UPDATES = 64
+
+
+class _LiveMailbox:
+    """Queue ordered updates and keep one replaceable camera event per client."""
+
+    def __init__(self) -> None:
+        self._loop = asyncio.get_running_loop()
+        self._ready = asyncio.Event()
+        self._lock = threading.Lock()
+        self._updates: deque[dict] = deque()
+        self._frame: dict | None = None
+        self._overflow = False
+
+    def offer(self, event: dict) -> None:
+        with self._lock:
+            if self._overflow:
+                return
+            was_empty = not self._updates and self._frame is None
+            if event["type"] == "frame":
+                self._frame = event
+            elif len(self._updates) < LIVE_MAX_QUEUED_UPDATES:
+                self._updates.append(event)
+            else:
+                self._overflow = True
+        if was_empty:
+            self._loop.call_soon_threadsafe(self._ready.set)
+
+    async def next_event(self) -> dict | None:
+        while True:
+            with self._lock:
+                if self._overflow:
+                    return None
+                if self._updates:
+                    return self._updates.popleft()
+                if self._frame is not None:
+                    event, self._frame = self._frame, None
+                    return event
+                self._ready.clear()
+            await self._ready.wait()
+
+    async def send(self, ws: WebSocket) -> None:
+        while (event := await self.next_event()) is not None:
+            await asyncio.wait_for(ws.send_json(event), timeout=LIVE_SEND_TIMEOUT_S)
+        # A stalled client can reconnect and reload persisted grades from REST.
+        await asyncio.wait_for(ws.close(code=1013), timeout=1.0)
+
+
+async def _wait_for_disconnect(ws: WebSocket) -> None:
+    async for _ in ws.iter_text():
+        pass
 
 
 def _is_raw_image_topic(topic: str) -> bool:
@@ -225,6 +281,7 @@ class DashboardBridge(Node):
         self._colour: dict[str, dict] = {}
         self._defect: dict[str, dict] = {}
         self._live_frame: np.ndarray | None = None
+        self._live_frame_at = 0.0
         self._live_frame_seq = 0
         self._live_jpeg: bytes | None = None
         self._live_jpeg_seq = -1
@@ -235,16 +292,19 @@ class DashboardBridge(Node):
         self._next_frame_at = 0.0
         # NOTE: do not name this ``_clients`` — rclpy.node.Node owns that name
         # for its service clients and the executor would iterate our dicts.
-        self._ws_clients: list[dict] = []
+        self._ws_clients: set[_LiveMailbox] = set()
         self._servers: list[uvicorn.Server] = []
         self._threads: list[threading.Thread] = []
 
         # Subscriptions
+        # Keep camera receipt runnable while the default group saves a grade.
+        self._camera_callbacks = MutuallyExclusiveCallbackGroup()
         self.create_subscription(
             Image, self._live_frame_topic,
             self._on_live_frame, QoSProfile(
                 depth=1, reliability=qos_profile_sensor_data.reliability,
             ),
+            callback_group=self._camera_callbacks,
         )
         self.create_subscription(
             CucumberDetection, str(self.get_parameter("detections_topic").value),
@@ -301,6 +361,7 @@ class DashboardBridge(Node):
             return
         with self._lock:
             self._live_frame = frame
+            self._live_frame_at = now
             self._live_frame_seq += 1
             seq = self._live_frame_seq
             self._next_frame_at = max(self._next_frame_at, now) + self._frame_period
@@ -444,8 +505,8 @@ class DashboardBridge(Node):
             with self._lock:
                 seq = self._live_frame_seq
                 frame = self._live_frame
-            if frame is None:
-                return None
+                if frame is None or time.monotonic() - self._live_frame_at > LIVE_FRAME_MAX_AGE_S:
+                    return None
             if self._live_jpeg_seq == seq:
                 return self._live_jpeg
             height, width = frame.shape[:2]
@@ -547,53 +608,51 @@ class DashboardBridge(Node):
         @app.websocket("/live")
         async def live(ws: WebSocket) -> None:
             await ws.accept()
-            loop = asyncio.get_running_loop()
-            client = {"ws": ws, "loop": loop}
-            self._add_client(client)
+            client = _LiveMailbox()
+            with self._lock:
+                client.offer({"type": "connect"})
+                client.offer({"type": "arm", "status": self._arm_status})
+                if (
+                    self._live_frame is not None
+                    and time.monotonic() - self._live_frame_at <= LIVE_FRAME_MAX_AGE_S
+                ):
+                    client.offer({
+                        "type": "frame",
+                        "frame": {"url": self._live_url(self._live_frame_seq), "instanceIds": []},
+                    })
+                self._ws_clients.add(client)
+            tasks = {
+                asyncio.create_task(client.send(ws)),
+                asyncio.create_task(_wait_for_disconnect(ws)),
+            }
             try:
-                await ws.send_json({"type": "connect"})
-                with self._lock:
-                    status = self._arm_status
-                    seq = self._live_frame_seq
-                    has_frame = self._live_frame is not None
-                await ws.send_json({"type": "arm", "status": status})
-                if has_frame:
-                    await ws.send_json(
-                        {"type": "frame", "frame": {"url": self._live_url(seq), "instanceIds": []}}
-                    )
-                while True:
-                    await ws.receive_text()
-            except WebSocketDisconnect:
-                pass
-            except Exception:  # noqa: BLE001
+                done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    task.result()
+            except asyncio.TimeoutError:
+                with suppress(WebSocketDisconnect, OSError, RuntimeError, asyncio.TimeoutError):
+                    await asyncio.wait_for(ws.close(code=1013), timeout=1.0)
+            except (WebSocketDisconnect, OSError, RuntimeError):
                 pass
             finally:
-                self._remove_client(ws)
+                with self._lock:
+                    self._ws_clients.discard(client)
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
 
         return app
 
     # WebSocket fan-out (called from the ROS executor threads)
 
-    def _add_client(self, client: dict) -> None:
-        with self._lock:
-            self._ws_clients.append(client)
-
-    def _remove_client(self, ws: WebSocket) -> None:
-        with self._lock:
-            self._ws_clients = [c for c in self._ws_clients if c["ws"] is not ws]
-
     def _broadcast(self, event: dict) -> None:
         with self._lock:
-            clients = list(self._ws_clients)
-        dead = []
-        for c in clients:
-            try:
-                asyncio.run_coroutine_threadsafe(c["ws"].send_json(event), c["loop"])
-            except Exception:  # noqa: BLE001
-                dead.append(c)
-        if dead:
-            with self._lock:
-                self._ws_clients = [c for c in self._ws_clients if c not in dead]
+            for client in self._ws_clients.copy():
+                try:
+                    client.offer(event)
+                except RuntimeError:
+                    # The client's event loop has already shut down.
+                    self._ws_clients.discard(client)
 
     # Lifecycle
 
@@ -624,7 +683,7 @@ class DashboardBridge(Node):
 def main(args=None) -> None:
     rclpy.init(args=args)
     node = DashboardBridge()
-    executor = MultiThreadedExecutor()
+    executor = MultiThreadedExecutor(num_threads=2)
     executor.add_node(node)
     try:
         executor.spin()

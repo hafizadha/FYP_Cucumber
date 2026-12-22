@@ -41,11 +41,13 @@ def test_bad_frame_does_not_consume_preview_slot(monkeypatch):
     node._broadcast.assert_not_called()
 
 
-def test_preview_jpeg_is_resized_and_reused_until_the_next_frame():
+def test_preview_jpeg_is_resized_and_reused_until_the_next_frame(monkeypatch):
+    monkeypatch.setattr(module.time, 'monotonic', lambda: 10.0)
     node = SimpleNamespace(
         _lock=threading.Lock(),
         _live_jpeg_lock=threading.Lock(),
         _live_frame=np.zeros((720, 1280, 3), dtype=np.uint8),
+        _live_frame_at=10.0,
         _live_frame_seq=1,
         _live_jpeg=None,
         _live_jpeg_seq=-1,
@@ -60,3 +62,6 @@ def test_preview_jpeg_is_resized_and_reused_until_the_next_frame():
     node._live_frame = np.full_like(node._live_frame, 255)
     node._live_frame_seq += 1
     assert module.DashboardBridge._get_live_jpeg(node) != jpeg
+
+    monkeypatch.setattr(module.time, 'monotonic', lambda: 10.0 + module.LIVE_FRAME_MAX_AGE_S + 0.1)
+    assert module.DashboardBridge._get_live_jpeg(node) is None

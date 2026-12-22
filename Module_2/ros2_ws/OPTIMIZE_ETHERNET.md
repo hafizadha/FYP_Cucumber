@@ -70,6 +70,10 @@ this optimization. `ROS_LOCALHOST_ONLY` must not be `1` for cross-machine ROS.
    from /cucumber/vis_frame. The feed can slow down during inference and pauses
    while scanning is disabled. The bridge reads grading images from the same
    laptop output directory. Run one bridge per port pair.
+
+   YOLO draws each box and mask into the image it processed. The bridge keeps
+   one pending camera update per browser connection and stops serving the last
+   JPEG after four seconds without a new annotated frame.
 4. **Laptop browser:** start the existing dashboard (`npm run dev` in
    `cucumber-dashboard`) and set its API to `http://localhost:8000` and WebSocket
    to `ws://localhost:8765/live` when connecting directly to the ROS bridge.
