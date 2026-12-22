@@ -49,7 +49,7 @@ from fastapi import FastAPI, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import QoSProfile, qos_profile_sensor_data
 from sensor_msgs.msg import Image
 from std_msgs.msg import Bool
 
@@ -149,8 +149,9 @@ class DashboardBridge(Node):
         self.declare_parameter("public_host", "")
         self.declare_parameter("cors_origins", ["*"])
         self.declare_parameter("history_max", 200)
-        self.declare_parameter("jpeg_quality", 80)
-        self.declare_parameter("frame_throttle_hz", 5.0)
+        self.declare_parameter("jpeg_quality", 70)
+        self.declare_parameter("preview_max_width", 640)
+        self.declare_parameter("frame_throttle_hz", 8.0)
         self.declare_parameter("detection_stale_s", 2.0)
 
         # Topics
@@ -174,6 +175,7 @@ class DashboardBridge(Node):
         self._http_port = int(self.get_parameter("http_port").value)
         self._ws_port = int(self.get_parameter("ws_port").value)
         self._jpeg_quality = int(self.get_parameter("jpeg_quality").value)
+        self._preview_max_width = int(self.get_parameter("preview_max_width").value)
         self._history_max = int(self.get_parameter("history_max").value)
         self._frame_period = (
             1.0 / float(self.get_parameter("frame_throttle_hz").value)
@@ -232,6 +234,7 @@ class DashboardBridge(Node):
         self._live_frame_seq = 0
         self._live_jpeg: bytes | None = None
         self._live_jpeg_seq = -1
+        self._live_jpeg_lock = threading.Lock()
         self._arm_status = ARM_IDLE
         self._instance_ids: list[str] = []
         self._last_detection = 0.0
@@ -245,7 +248,9 @@ class DashboardBridge(Node):
         # Subscriptions
         self.create_subscription(
             Image, self._live_frame_topic,
-            self._on_live_frame, qos_profile_sensor_data,
+            self._on_live_frame, QoSProfile(
+                depth=1, reliability=qos_profile_sensor_data.reliability,
+            ),
         )
         self.create_subscription(
             CucumberDetection, str(self.get_parameter("detections_topic").value),
@@ -437,6 +442,33 @@ class DashboardBridge(Node):
 
     # FastAPI app
 
+    def _get_live_jpeg(self) -> bytes | None:
+        # Concurrent viewers share an encode. Take the snapshot after acquiring
+        # the encoder lock so queued requests pick up the newest available frame.
+        with self._live_jpeg_lock:
+            with self._lock:
+                seq = self._live_frame_seq
+                frame = self._live_frame
+            if frame is None:
+                return None
+            if self._live_jpeg_seq == seq:
+                return self._live_jpeg
+            height, width = frame.shape[:2]
+            if 0 < self._preview_max_width < width:
+                size = (
+                    self._preview_max_width,
+                    max(1, round(height * self._preview_max_width / width)),
+                )
+                frame = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+            ok, buf = cv2.imencode(
+                ".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), self._jpeg_quality],
+            )
+            if not ok:
+                return None
+            self._live_jpeg = buf.tobytes()
+            self._live_jpeg_seq = seq
+            return self._live_jpeg
+
     def _create_app(self) -> FastAPI:
         app = FastAPI(title="cucumber dashboard bridge")
         app.add_middleware(
@@ -496,24 +528,7 @@ class DashboardBridge(Node):
 
         @app.get("/media/live.jpg")
         def live_frame() -> Response:
-            with self._lock:
-                seq = self._live_frame_seq
-                frame = self._live_frame
-                cached = self._live_jpeg
-                cached_seq = self._live_jpeg_seq
-            if frame is None:
-                return Response(status_code=503)
-            if cached is not None and cached_seq == seq:
-                jpeg = cached
-            else:
-                ok, buf = cv2.imencode(
-                    ".jpg", frame,
-                    [int(cv2.IMWRITE_JPEG_QUALITY), self._jpeg_quality],
-                )
-                jpeg = buf.tobytes() if ok else None
-                with self._lock:
-                    self._live_jpeg = jpeg
-                    self._live_jpeg_seq = seq
+            jpeg = self._get_live_jpeg()
             if jpeg is None:
                 return Response(status_code=503)
             return Response(

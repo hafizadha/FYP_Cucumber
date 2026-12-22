@@ -103,6 +103,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("sort_scan_pose", default_value="scanning"),
         DeclareLaunchArgument("sort_approach_height_m", default_value="0.08"),
         DeclareLaunchArgument("sort_lift_height_m", default_value="0.10"),
+        DeclareLaunchArgument("sort_pick_z_offset_m", default_value="0.0"),
         DeclareLaunchArgument("sort_confidence_floor", default_value="0.5"),
         DeclareLaunchArgument("sort_constrain_orientation", default_value="true"),
         DeclareLaunchArgument("sort_grasp_roll", default_value="3.14159"),
@@ -249,6 +250,9 @@ def generate_launch_description() -> LaunchDescription:
                     "lift_height_m": ParameterValue(
                         LaunchConfiguration("sort_lift_height_m"), value_type=float
                     ),
+                    "pick_z_offset_m": ParameterValue(
+                        LaunchConfiguration("sort_pick_z_offset_m"), value_type=float
+                    ),
                     "confidence_floor": ParameterValue(
                         LaunchConfiguration("sort_confidence_floor"), value_type=float
                     ),
@@ -315,6 +319,9 @@ def generate_launch_description() -> LaunchDescription:
             parameters=[
                 telemetry_params,
                 {
+                    "live_frame_topic": [
+                        "/", LaunchConfiguration("camera_name"), "/color/image_raw"
+                    ],
                     "http_port": ParameterValue(
                         LaunchConfiguration("dashboard_http_port"), value_type=int
                     ),

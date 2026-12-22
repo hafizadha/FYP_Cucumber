@@ -19,6 +19,7 @@ external executor.
 """
 from __future__ import annotations
 
+import math
 import signal
 import threading
 import time
@@ -70,6 +71,7 @@ class SortController(Node):
         self.declare_parameter("approach_height_m", 0.08)
         self.declare_parameter("lift_height_m", 0.10)
         self.declare_parameter("grasp_depth_offset_m", 0.0)
+        self.declare_parameter("pick_z_offset_m", 0.0)
         # Clamp a noisy pick height to the tray plane.
         self.declare_parameter("tray_z", 0.0)
         self.declare_parameter("tray_z_tol_m", 0.03)
@@ -105,6 +107,9 @@ class SortController(Node):
         self._approach = float(self.get_parameter("approach_height_m").value)
         self._lift = float(self.get_parameter("lift_height_m").value)
         self._grasp_offset = float(self.get_parameter("grasp_depth_offset_m").value)
+        self._pick_z_offset = float(self.get_parameter("pick_z_offset_m").value)
+        if not math.isfinite(self._pick_z_offset):
+            raise ValueError("pick_z_offset_m must be finite")
         self._tray_z = float(self.get_parameter("tray_z").value)
         self._tray_z_tol = float(self.get_parameter("tray_z_tol_m").value)
         self._conf_floor = float(self.get_parameter("confidence_floor").value)
@@ -301,21 +306,16 @@ class SortController(Node):
         return None
 
     def sort(self, grade: GradeResult) -> bool:
-
-
-
         p = grade.pick_xyz
         x, y = float(p.x), float(p.y)
-        z = clamp_z(float(p.z), self._tray_z, self._tray_z_tol)
+        z = clamp_z(float(p.z), self._tray_z, self._tray_z_tol) + self._pick_z_offset
         yaw = float(grade.pick_angle_rad)
         sort_pose = f"sort_to_bin_{grade.grade.strip().lower()}"
 
         self.get_logger().info(
             f"SORTING grade {grade.grade} -> {sort_pose}: pick=({x:.3f},{y:.3f},{z:.3f})"
-            f" yaw={yaw:.2f} rad"
+            f" yaw={yaw:.2f} rad, Z offset={self._pick_z_offset:+.3f} m"
         )
-
-
 
         steps = [
             ("open gripper", lambda: self._iface.gripper(self._gripper_open)),

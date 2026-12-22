@@ -1,74 +1,66 @@
-"""Known-geometry checks for endpoint extension (no YOLO weights required)."""
+"""Check the skeleton endpoint chord on known masks."""
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
 import pytest
-from scipy.spatial.distance import cdist
+from skan import Skeleton
+from skimage.morphology import skeletonize
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from curvature_analysis import _extend_tip, _extract_spine, analyze_mask
+import curvature_analysis
 
 
-@pytest.mark.parametrize('angle', [0, 30, 60, 90, 135])
-def test_ellipse_tips_follow_rotation_and_reach_boundary(angle):
-    mask = np.zeros((230, 230), np.uint8)
-    cv2.ellipse(mask, (115, 115), (85, 19), angle, 0, 360, 1, -1)
-    result = analyze_mask(mask)
-    direction = np.array([np.sin(np.deg2rad(angle)), np.cos(np.deg2rad(angle))])
-    expected = np.array([115 - 85 * direction, 115 + 85 * direction])
-    errors = cdist(np.array(result.tips), expected).min(axis=1)
-    assert errors.max() <= 4.0
-    distance = cv2.distanceTransform(mask, cv2.DIST_L2, 5)
-    for tip in result.tips:
-        row, col = np.rint(tip).astype(int)
-        assert mask[row, col]
-        assert distance[row, col] <= 1.4
-    np.testing.assert_allclose(result.path[[0, -1]], result.tips)
-    assert abs(result.spine_length - 170) <= 5
-    assert result.ratio < 0.02
+def test_straight_mask_uses_skeleton_endpoints():
+    mask = np.zeros((41, 120), np.uint8)
+    cv2.ellipse(mask, (60, 20), (50, 10), 0, 0, 360, 1, -1)
+
+    result = curvature_analysis.analyze_mask(mask)
+
+    np.testing.assert_array_equal(result.path[[0, -1]], result.endpoints)
+    np.testing.assert_array_equal(result.path, result.skeleton_path)
+    assert result.full_skeleton[tuple(result.path.astype(int).T)].all()
+    assert result.ratio < 0.01
+    assert result.category == "STRAIGHT"
 
 
-@pytest.mark.parametrize('start,finish', [(25, 155), (45, 285)])
-def test_curved_caps_extend_along_local_tangent(start, finish):
-    mask = np.zeros((260, 260), np.uint8)
-    center = np.array([130., 130.])
-    radius, width = 80, 12
-    cv2.ellipse(mask, (130, 130), (radius, radius), 0, start, finish, 1, 2 * width)
-    caps, expected = [], []
-    for angle, sign in [(start, -1), (finish, 1)]:
-        theta = np.deg2rad(angle)
-        cap = center + radius * np.array([np.sin(theta), np.cos(theta)])
-        cv2.circle(mask, tuple(np.rint(cap[::-1]).astype(int)), width, 1, -1)
-        caps.append(cap)
-        tangent = sign * np.array([np.cos(theta), -np.sin(theta)])
-        expected.append(cap + width * tangent)
-    result = analyze_mask(mask)
-    assert cdist(np.array(result.tips), np.array(expected)).min(axis=1).max() <= 5.0
-    # The reconstructed spine must remain within the segmented cucumber.
-    pixels = np.rint(result.path).astype(int)
-    assert mask[pixels[:, 0], pixels[:, 1]].all()
+def test_branched_mask_scores_the_longest_skan_path():
+    mask = np.zeros((125, 200), np.uint8)
+    cv2.polylines(mask, [np.array([[12, 75], [86, 46], [188, 77]])], False, 1, 11)
+    cv2.line(mask, (86, 46), (86, 15), 1, 9)
+    graph = Skeleton(skeletonize(mask.astype(bool)).astype(np.uint8))
+    lengths = graph.path_lengths()
+    assert len(lengths) > 1
+    longest = int(np.argmax(lengths))
+    path = graph.path_coordinates(longest).astype(float)
+    chord = path[-1] - path[0]
+    chord_length = np.linalg.norm(chord)
+    normal = np.array([chord[1], -chord[0]]) / chord_length
+    distances = (path - path[0]) @ normal
+
+    result = curvature_analysis.analyze_mask(mask)
+
+    np.testing.assert_array_equal(result.path, path)
+    np.testing.assert_allclose(result.perp_distances, distances, atol=1e-12)
+    assert result.spine_length == pytest.approx(lengths[longest])
+    assert result.chord == pytest.approx(chord_length)
+    assert result.ratio == pytest.approx(np.sqrt(np.mean(distances**2)) / chord_length)
 
 
-def test_spine_crosses_branch_junction_instead_of_stopping_there():
-    mask = np.zeros((120, 240), np.uint8)
-    cv2.rectangle(mask, (20, 50), (220, 80), 1, -1)
-    cv2.rectangle(mask, (110, 30), (125, 60), 1, -1)
-    path, raw = _extract_spine(mask.astype(bool))
-    assert abs(raw[-1, 1] - raw[0, 1]) > 160
-    assert abs(raw[-1, 0] - raw[0, 0]) < 8
+def test_ratio_equal_to_threshold_is_crooked(monkeypatch):
+    mask = np.zeros((50, 100), bool)
+    mask[25, 10:90] = True
+    config = SimpleNamespace(curvature=SimpleNamespace(crooked_threshold=0.0))
+    monkeypatch.setattr(curvature_analysis, 'CFG', config)
+
+    assert curvature_analysis.analyze_mask(mask).category == "CROOKED"
 
 
-def test_ray_stops_at_first_exit_instead_of_crossing_to_other_arm():
-    mask = np.zeros((40, 60), bool)
-    mask[10:20, 5:25] = True
-    mask[10:20, 35:55] = True
-    path = np.array([[15., 20.], [15., 15.], [15., 10.]])
-    tip = _extend_tip(mask, path)
-    np.testing.assert_array_equal(tip, [15., 24.])
-
-
-def test_empty_mask_rejected():
+@pytest.mark.parametrize("pixel_count", [0, 1])
+def test_empty_or_single_pixel_skeleton_rejected(pixel_count):
+    mask = np.zeros((20, 20), bool)
+    mask[0, :pixel_count] = True
     with pytest.raises(ValueError):
-        analyze_mask(np.zeros((20, 20), bool))
+        curvature_analysis.analyze_mask(mask)

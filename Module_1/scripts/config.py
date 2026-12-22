@@ -51,14 +51,6 @@ class Curvature:
 
 
 @dataclass(frozen=True)
-class WhiteBalance:
-    enabled: bool
-    g_b: float
-    g_g: float
-    g_r: float
-
-
-@dataclass(frozen=True)
 class Color:
     glare_sat_max: int
     glare_val_min: int
@@ -72,7 +64,6 @@ class Color:
     grade_a_yellow_pct: float
     grade_b_yellow_pct: float
     glare_reject_pct: float
-    white_balance: WhiteBalance
 
 
 @dataclass(frozen=True)
@@ -125,7 +116,6 @@ def load_config(path: Path = CONFIG_PATH) -> Config:
     )
 
     color_settings = raw["color"]
-    white_balance = color_settings.get("white_balance", {})
     color = Color(
         glare_sat_max=color_settings["glare_sat_max"],
         glare_val_min=color_settings["glare_val_min"],
@@ -139,12 +129,6 @@ def load_config(path: Path = CONFIG_PATH) -> Config:
         grade_a_yellow_pct=color_settings["grade_a_yellow_pct"],
         grade_b_yellow_pct=color_settings["grade_b_yellow_pct"],
         glare_reject_pct=color_settings["glare_reject_pct"],
-        white_balance=WhiteBalance(
-            enabled=white_balance.get("enabled", False),
-            g_b=white_balance.get("g_b", 1.0),
-            g_g=white_balance.get("g_g", 1.0),
-            g_r=white_balance.get("g_r", 1.0),
-        ),
     )
 
     return Config(

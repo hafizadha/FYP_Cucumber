@@ -3,6 +3,9 @@ import threading
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import cv2
+import numpy as np
+
 from cucumber_telemetry import dashboard_bridge as module
 
 
@@ -32,3 +35,24 @@ def test_bad_frame_does_not_consume_preview_slot(monkeypatch):
     assert node._last_frame_broadcast == 0.0
     assert node._live_frame_seq == 0
     node._broadcast.assert_not_called()
+
+
+def test_preview_jpeg_is_resized_and_reused_until_the_next_frame():
+    node = SimpleNamespace(
+        _lock=threading.Lock(),
+        _live_jpeg_lock=threading.Lock(),
+        _live_frame=np.zeros((720, 1280, 3), dtype=np.uint8),
+        _live_frame_seq=1,
+        _live_jpeg=None,
+        _live_jpeg_seq=-1,
+        _preview_max_width=640,
+        _jpeg_quality=70,
+    )
+    jpeg = module.DashboardBridge._get_live_jpeg(node)
+    decoded = cv2.imdecode(np.frombuffer(jpeg, dtype=np.uint8), cv2.IMREAD_COLOR)
+    assert decoded.shape == (360, 640, 3)
+    assert module.DashboardBridge._get_live_jpeg(node) is jpeg
+
+    node._live_frame = np.full_like(node._live_frame, 255)
+    node._live_frame_seq += 1
+    assert module.DashboardBridge._get_live_jpeg(node) != jpeg

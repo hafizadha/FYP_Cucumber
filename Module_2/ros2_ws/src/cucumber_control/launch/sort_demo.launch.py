@@ -25,6 +25,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("scan_pose", default_value="scanning"),
         DeclareLaunchArgument("approach_height_m", default_value="0.08"),
         DeclareLaunchArgument("lift_height_m", default_value="0.10"),
+        DeclareLaunchArgument("pick_z_offset_m", default_value="0.0"),
         DeclareLaunchArgument("confidence_floor", default_value="0.5"),
         DeclareLaunchArgument("constrain_orientation", default_value="true"),
         DeclareLaunchArgument("grasp_roll", default_value="3.14159"),
@@ -46,6 +47,9 @@ def generate_launch_description() -> LaunchDescription:
                 ),
                 "lift_height_m": ParameterValue(
                     LaunchConfiguration("lift_height_m"), value_type=float
+                ),
+                "pick_z_offset_m": ParameterValue(
+                    LaunchConfiguration("pick_z_offset_m"), value_type=float
                 ),
                 "confidence_floor": ParameterValue(
                     LaunchConfiguration("confidence_floor"), value_type=float

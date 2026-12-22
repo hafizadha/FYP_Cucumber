@@ -24,6 +24,8 @@
     approach_height_m: 0.08
     lift_height_m: 0.10
     grasp_depth_offset_m: 0.0
+    # Raise the approach, grasp and lift targets to compensate for sag (m).
+    pick_z_offset_m: 0.0
     # Clamp a noisy pick height to the tray plane.
     tray_z: 0.0
     tray_z_tol_m: 0.03
