@@ -71,10 +71,6 @@
     # After a grade, re-arm only once the cucumber has been absent this long.
     rearm_gap_s: 1.0
 
-    # Prime the heavy analysis (skan/Numba JIT + colour + defect model) in a
-    # background thread at startup so the first grade is not stalled.
-    warm_up: true
-
     # Load Module 1's defect segmentation model (rot/scars) and keep it resident.
     load_defect_model: true
 

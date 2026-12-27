@@ -6,7 +6,6 @@ base-frame depth point when available; otherwise add the no_grasp flag."""
 from __future__ import annotations
 
 import math
-import threading
 import time
 from io import BytesIO
 
@@ -57,7 +56,6 @@ class CucumberAnalysisNode(Node):
         self._detection_lost_s = float(declare("detection_lost_s", 0.8).value)
         self._rearm_gap_s = float(declare("rearm_gap_s", 1.0).value)
         load_defect_model = bool(declare("load_defect_model", True).value)
-        self._warm_up_enabled = bool(declare("warm_up", True).value)
         timer_rate = float(declare("timer_rate_hz", 10.0).value)
         if timer_rate <= 0.0:
             timer_rate = 10.0
@@ -97,12 +95,10 @@ class CucumberAnalysisNode(Node):
                 "Module 1 grading.py could not be imported; check Module_1/."
             )
 
-        # Load the defect stack during warm-up or on first use, and keep it resident.
-        self._load_defect_model = load_defect_model
         self._analyze_defects = None
         self._defect_model = None
-        self._defect_model_loader = None
-        self._defect_lock = threading.Lock()
+        if load_defect_model:
+            self._load_defect_model()
 
         # State
         self._latched = False
@@ -148,32 +144,6 @@ class CucumberAnalysisNode(Node):
                 self._detections_topic,
             )
         )
-
-        # Warm up off the executor thread to avoid stalling the first grade.
-        if self._warm_up_enabled:
-            threading.Thread(target=self._warm_up, daemon=True).start()
-
-    # Warm-up
-    def _warm_up(self) -> None:
-        """Prime the analysis stack off the executor thread (best effort)."""
-        try:
-            self.get_logger().info("Warming up the analysis stack (background)...")
-            m = np.zeros((64, 64), dtype=bool)
-            m[16:48, 26:38] = True
-            bgr = np.zeros((64, 64, 3), np.uint8)
-            bgr[:] = (60, 180, 60)
-            bgra = np.dstack([bgr, (m.astype(np.uint8) * 255)])
-            if self._analyze_mask is not None:
-                self._analyze_mask(m, roi_bgr=bgr)
-            if self._grade_cucumber is not None:
-                self._grade_cucumber(np.ascontiguousarray(bgra))
-            if self._load_defect_model:
-                self._ensure_defect_model()
-            self.get_logger().info(
-                "Analysis warm-up complete; the first grade will be fast."
-            )
-        except Exception as exc:  # noqa: BLE001
-            self.get_logger().warn(f"Analysis warm-up skipped: {exc}")
 
     # Detection stream
 
@@ -256,46 +226,22 @@ class CucumberAnalysisNode(Node):
             self.gate.reset()
             self.get_logger().info("Re-armed; waiting for the next cucumber.")
 
-    # Defect model lifecycle
+    def _load_defect_model(self) -> None:
+        self._analyze_defects = self._import_attr("defect_analysis", "analyze_defects")
+        if self._analyze_defects is None:
+            return
 
-    def _ensure_defect_model(self):
-        """Return the loaded defect model, loading it if free (never blocks).
+        load_model = self._import_attr("defect_analysis", "get_defect_model")
+        if load_model is None:
+            return
 
-        The (heavy) load is done by the startup warm-up thread. If it is still
-        in progress the callback gets ``None`` and simply reports defects as
-        UNKNOWN for this grade instead of blocking the executor.
-        """
-        if self._defect_model is not None:
-            return self._defect_model
-        if not self._load_defect_model or not self._defect_lock.acquire(blocking=False):
-            return None  # disabled or background warm-up is loading it
         try:
-            if self._defect_model is not None:
-                return self._defect_model
-            if self._analyze_defects is None:
-                # Deferred import: pulling defect_analysis in also imports torch.
-                self._analyze_defects = self._import_attr(
-                    "defect_analysis", "analyze_defects"
-                )
-                if self._analyze_defects is None:
-                    self._load_defect_model = False
-                    return None
-                self._defect_model_loader = self._import_attr(
-                    "defect_analysis", "get_defect_model"
-                )
-            if self._defect_model_loader is None:
-                return None
-            try:
-                self._defect_model = self._defect_model_loader()
-                self.get_logger().info("Defect segmentation model loaded.")
-            except Exception as exc:  # noqa: BLE001
-                self.get_logger().warn(
-                    f"Defect model unavailable ({exc}); defects set UNKNOWN."
-                )
-                self._load_defect_model = False
-            return self._defect_model
-        finally:
-            self._defect_lock.release()
+            self._defect_model = load_model()
+            self.get_logger().info("Defect segmentation model loaded.")
+        except Exception as exc:  # noqa: BLE001
+            self.get_logger().warn(
+                f"Defect model unavailable ({exc}); defects set UNKNOWN."
+            )
 
     # Helpers
 
@@ -379,10 +325,9 @@ class CucumberAnalysisNode(Node):
 
         # Request the defect render only when publishing inspection images.
         defect_vis = None
-        defect_model = self._ensure_defect_model()
-        if defect_model is not None:
+        if self._defect_model is not None:
             defects = self._analyze_defects(
-                roi_masked_bgr, crop_mask, defect_model,
+                roi_masked_bgr, crop_mask, self._defect_model,
                 include_vis=self._publish_images,
             )
             defect_category = defects["category"]
