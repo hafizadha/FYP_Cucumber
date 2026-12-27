@@ -203,6 +203,7 @@ class DashboardBridge(Node):
         self._live_jpeg: bytes | None = None
         self._live_jpeg_seq = -1
         self._live_jpeg_lock = threading.Lock()
+        self._latest_grade_id: str | None = None
         self._arm_status = ARM_IDLE
         self._instance_ids: list[str] = []
         self._last_detection = 0.0
@@ -341,6 +342,8 @@ class DashboardBridge(Node):
         self._store.add_record(record, image_blobs)
 
         with self._lock:
+            self._latest_grade_id = record_id
+            self._arm_status = ARM_GRADING
             # Bound the per-instance caches too.
             for cache in (self._curv, self._colour, self._defect):
                 while len(cache) > self._history_max:
@@ -350,7 +353,6 @@ class DashboardBridge(Node):
             f"record {record_id} grade {record['grade']} "
             f"(conf {record['confidence']:.2f}) saved"
         )
-        self._set_arm(ARM_GRADING)
 
     def _tick(self) -> None:
         now = time.monotonic()
@@ -440,6 +442,7 @@ class DashboardBridge(Node):
         @app.get("/health")
         def health() -> dict:
             with self._lock:
+                latest_grade_id = self._latest_grade_id
                 arm_status = self._arm_status
                 fresh = (
                     self._live_frame is not None
@@ -453,6 +456,7 @@ class DashboardBridge(Node):
                 "ok": True,
                 "records": self._store.count(),
                 "armStatus": arm_status,
+                "latestGradeId": latest_grade_id,
                 "frame": frame,
             }
 
