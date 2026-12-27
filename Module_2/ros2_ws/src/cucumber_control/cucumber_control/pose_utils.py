@@ -43,7 +43,7 @@ def grade_to_bin(grade: str, mapping: dict | None = None) -> str | None:
 
 
 def is_valid_pick(x: float, y: float, z: float, eps: float = 1e-6) -> bool:
-    """False for the all-zero / non-finite placeholder grasp (safety gate)."""
+    """False for the all-zero / non-finite grasp target (safety gate)."""
     if not all(math.isfinite(v) for v in (x, y, z)):
         return False
     return not (abs(x) < eps and abs(y) < eps and abs(z) < eps)

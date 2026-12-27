@@ -18,7 +18,6 @@
 # the physical servos.
 #
 # Then verify in another terminal:
-#   ./scripts/verify_camera.sh
 #   ros2 run cucumber_perception cucumber_seg_node --ros-args -p color_topic:=/camera/color/image_raw
 
 set -e

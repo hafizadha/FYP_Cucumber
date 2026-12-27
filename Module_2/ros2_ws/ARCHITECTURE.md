@@ -391,7 +391,6 @@ Common launch args: `camera_name`, `weights`, `conf`, `process_rate_hz`,
 ```
 ros2_ws/
 ├── run_demo.sh   # one-shot bringup scripts
-├── scripts/verify_camera.sh           # topic/TF/rate checks
 └── src/
     ├── cucumber_msgs/msg/*.msg        # 6 message contracts
     ├── cucumber_perception/

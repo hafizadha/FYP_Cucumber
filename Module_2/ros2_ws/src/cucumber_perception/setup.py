@@ -8,7 +8,7 @@ package_name = "cucumber_perception"
 setup(
     name=package_name,
     version="0.1.0",
-    packages=find_packages(exclude=["test"]),
+    packages=find_packages(),
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         ("share/" + package_name, ["package.xml"]),
@@ -21,7 +21,6 @@ setup(
     maintainer_email="hafizadhaazahari@gmail.com",
     description="YOLOv11-seg cucumber detection node (Module 2 perception).",
     license="MIT",
-    tests_require=["pytest"],
     entry_points={
         "console_scripts": [
             "cucumber_seg_node = cucumber_perception.cucumber_seg_node:main",

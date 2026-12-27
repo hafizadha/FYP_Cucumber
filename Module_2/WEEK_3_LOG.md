@@ -17,7 +17,6 @@ Plan: `WEEK_3_PLAN.md` (WP1–WP7). Master checklist: `PLAN.md` → Week 3.
 | Scan latch (`/cucumber/scan_enable`) | `cucumber_seg_node.py`, `cucumber_analysis_node.py` |
 | MoveIt IK interface (`plan_to_pose`) | **new** `cucumber_control/moveit_interface.py` |
 | Sort FSM | **new** `cucumber_control/demo_controller.py` |
-| IK smoke entry | **new** `cucumber_control/moveit_smoke.py` |
 | Pure pose math + safety gate | **new** `cucumber_control/pose_utils.py` |
 | Launch wiring | `cucumber_bringup/launch/demo.launch.py` (`with_sort`), **new** `cucumber_control/launch/demo_controller.launch.py` |
 
@@ -68,24 +67,21 @@ cucumber is not re-graded.
   (sphere region, `pos_tol`) + **`OrientationConstraint`** (`ang_tol`, toggleable)
   on the TCP — no `JointConstraint` for pick/grasp.
 - Also: `plan_to_joints`/`arm_to` (named poses for scanning/rest), `gripper(state)`
-  + `gripper_to(positions)` via JTC, `publish_scene()` (table + 3 bins) and
-  `allow_table_collisions()` (ACM), all ported from `pick_place`.
-- `moveit_smoke` plans to an arbitrary `base_link` xyz for IK verification:
-  `ros2 run cucumber_control moveit_smoke --xyz 0.5 0.0 0.25`.
+  + `gripper_to(positions)` via JTC.
 
 ## 6. `demo_controller` FSM
 
 ```
-INIT     → wait MoveIt/JTC; arm→scanning; publish scene
+INIT     → wait MoveIt/JTC; arm→scanning
 SCANNING → scan_enable=true; wait for a valid GradeResult
 SORTING  → scan_enable=false; open → pre-grasp → grasp → close →
-           lift → above_bin(grade) → open; return to scanning
+           lift → sort_to_bin(grade) → open; return to scanning
          → SCANNING
 ```
 
 Grasp target `(x, y, z + approach/lift)` in `base_link`, yaw =
 `pick_angle_rad`, gripper-down orientation (`roll = grasp_roll`). Grade→bin =
-`A/B/C → grade_a/grade_b/grade_c` at the `scene_setup.py` coordinates.
+the named joint poses `sort_to_bin_a`, `sort_to_bin_b`, and `sort_to_bin_c` in `moveit_interface.py`.
 
 **Safety (`pose_utils.actionable_grade`):** motion only when the grade is known,
 carries no `no_grasp`, confidence ≥ `confidence_floor` (0.5) and `pick_xyz` is
@@ -97,12 +93,11 @@ range 0–0.7) — the repo had two meanings of "close" (0.3 grasp in `pick_plac
 ## 7. Launch
 
 - `demo.launch.py`: `with_sort` (enabled in the final demo) plus
-  `sort_*` args; launches `demo_controller` on a 10 s timer (after move_group).
+  `sort_*` args; launches `demo_controller`, which waits for readiness and MoveIt action servers.
   The controller holds the `scanning` pose — the same pose `arm_home` uses — so
   there is no competing pose and no override needed.
 - `cucumber_control/launch/demo_controller.launch.py`: standalone (MoveIt already up).
-- `run_demo.sh`: stale-process list now also clears `demo_controller` /
-  `moveit_smoke`.
+- `run_demo.sh`: stale-process list also clears `demo_controller`.
 
 ## 8. Verified
 
@@ -110,9 +105,8 @@ range 0–0.7) — the repo had two meanings of "close" (0.3 grasp in `pick_plac
   (caught a missing `ActionClient` import pre-run).
 - `colcon build` passes: `cucumber_msgs`, `cucumber_control`, `cucumber_perception`,
   `cucumber_bringup`.
-- `pytest`: **13** perception tests (6 stability + 4 grasp-attach + 3 TF) and
-  **7** `cucumber_control` tests (pose math + safety gate) pass.
-- `ros2 pkg executables cucumber_control` → `demo_controller`, `moveit_smoke`.
+- Historical validation: 13 perception checks and 7 pose-math/safety checks passed during Week 3.
+- `ros2 pkg executables cucumber_control` → `demo_controller`.
 - `ros2 launch ... --show-args` lists `with_sort` / `sort_*` (demo) and
   the sort args (standalone demo controller).
 - `DemoController` constructs with all params resolved (ActionClients built).
@@ -130,7 +124,6 @@ range 0–0.7) — the repo had two meanings of "close" (0.3 grasp in `pick_plac
 
 - Live TF: `ros2 run tf2_ros tf2_echo base_link camera_color_optical_frame`
   (confirms the URDF `camera_link` matches the driver's).
-- `moveit_smoke` reaching an arbitrary reachable xyz against a live `move_group`.
 - End-to-end: camera → settle → grade (`pick_xyz` non-zero) → IK sort to the
   correct bin in RViz; two consecutive cycles.
 - If KDL IK fails/flips on grasp poses: raise `ang_tol_rad`, try

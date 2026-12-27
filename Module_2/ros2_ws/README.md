@@ -120,16 +120,7 @@ stability gate, freezes the ROI and publishes the grade. Disable it with
 
 ## 4. Verify it is working
 
-In a second terminal (while the camera + perception run):
-
-```bash
-cd Module_2/ros2_ws
-./scripts/verify_camera.sh
-```
-
-That checks the camera topics, stream rates, image encodings/dimensions,
-`camera_info` intrinsics, and the TF tree on **both** `/tf` and `/tf_static`.
-Or manually:
+In a second terminal (while the demo runs), inspect camera and perception topics:
 
 ```bash
 source /opt/ros/humble/setup.bash
@@ -197,7 +188,7 @@ unit at 640x480:
 | Colour | 453.85, 453.85, 327.15, 239.83 | [0.0497, -0.073, 0, 0, 0] |
 | Depth  | 453.85, 453.85, 327.15, 239.83 | [0, 0, 0, 0, 0] |
 
-`verify_camera.sh` re-checks that `camera_info` contains no NaN. If a future
+Check that `camera_info` contains no NaN. If a future
 unit reports NaN (known Astra Pro / USB 2.0 issue), load a YAML through the
 driver's `color_info_url` / `ir_info_url` arguments.
 
@@ -242,8 +233,7 @@ geometric intrinsics above.
   `rgb8`. Always request `bgr8` through cv_bridge; tools that assume BGR when
   reading the raw topic will show swapped channels.
 - **`camera_info.frame_id` empty / `/tf_static` empty** — expected Orbbec driver
-  behaviour. Read frames from the image/point-cloud headers, and inspect `/tf`
-  (the updated `verify_camera.sh` reads both `/tf` and `/tf_static`).
+  behaviour. Read frames from the image/point-cloud headers, and inspect `/tf` and `/tf_static`.
 
 ---
 
@@ -252,7 +242,6 @@ geometric intrinsics above.
 ```
 Module_2/ros2_ws/
 ├── run_demo.sh                     # MoveIt demo entry point
-├── scripts/verify_camera.sh           # topic / TF checks
 └── src/
     ├── cucumber_msgs/                 # 6 custom messages
     ├── cucumber_perception/           # cucumber_seg_node + cucumber_analysis_node

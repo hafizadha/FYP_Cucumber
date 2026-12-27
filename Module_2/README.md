@@ -117,7 +117,7 @@ ros2 run cucumber_control arm_home --ros-args -p start_pose:=scanning
 ## 5. Verify
 
 ```bash
-cd Module_2/ros2_ws && ./scripts/verify_camera.sh    # topics, rates, TF
+ros2 topic list | grep -E 'camera|cucumber'
 ros2 topic echo /cucumber/detections --once           # one detection
 ros2 topic echo /cucumber/grade_result --once
 ```

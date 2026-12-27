@@ -162,9 +162,7 @@ Pick-pose path: **pixel + depth → camera_optical 3D → base_link 3D (TF looku
 - [x] Create new `ros2_ws`; scaffold `cucumber_msgs` (CucumberDetection, GradeResult, CurvatureResult, ColourResult, DefectResult, Depth3DResult).
 - [x] Colcon build passes.
 - [x] `cucumber_perception` node v1: subscribe `Image`, run YOLOv11-seg, **keep single highest-confidence instance**, publish detection + annotated `vis_frame`.
-- [x] Harden `scripts/verify_camera.sh`: topics, rates, encodings, dimensions,
-      `camera_info` (NaN check), and TF on **both** `/tf` and `/tf_static`
-      (auto-detects the root frame).
+- [x] Verify camera topics, rates, encodings, dimensions, intrinsics and TF.
 
 **Calibration decision (Week 1):** factory intrinsics trusted; geometric
 calibration deferred. Colour-specific calibration (grey/white reference card)
@@ -180,7 +178,7 @@ documented in `Module_2/ros2_ws/README.md` §6.
 - [x] Stability gate: track single detection across frames; crop only after N still frames (centroid + area below ε).
 - [x] Detection loss / jump resets the settle counter.
 - [x] Freeze ROI on settle; run curvature + colour + defects (reuse Module 1).
-- [x] `assign_grade()` → publish `GradeResult {grade, confidence, flags}` (grasp pose placeholder for now).
+- [x] `assign_grade()` → publish `GradeResult {grade, confidence, flags}`; grasp pose is populated by the depth/TF integration in Week 3.
 - [x] Make settle params (`N`, ε, timeout) configurable in YAML.
 
 **Also delivered (arm, Week 2):** launch homes the arm to `scanning`

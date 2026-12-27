@@ -135,7 +135,7 @@ grasp. This is the core "no grade result = no motion" rule.
 | Location | Handling |
 |---|---|
 | `src/cucumber_control/cucumber_control/pose_utils.py:61-84` | `actionable_grade` rejects: `no_grasp` flag, `confidence < floor` (`low_confidence`), unknown grade (`unknown_grade`), zero/non-finite pick (`invalid_pick`). |
-| `src/cucumber_control/cucumber_control/pose_utils.py:49-53` | `is_valid_pick` rejects all-zero / NaN / Inf points (placeholder grasp). |
+| `src/cucumber_control/cucumber_control/pose_utils.py:49-53` | `is_valid_pick` rejects all-zero / NaN / Inf points (invalid grasp). |
 | `src/cucumber_control/cucumber_control/pose_utils.py:56-58` | `clamp_z` clamps a noisy pick height to `tray_z ± tol`. |
 | `src/cucumber_control/cucumber_control/demo_controller.py:207-221` | Invalid grade is **consumed** (cleared), warn `Ignoring grade (<reason>); not moving.`, returns `None`. |
 
@@ -155,7 +155,7 @@ if not is_valid_pick(x, y, z):
     return False, "invalid_pick"
 return True, ""
 
-# pose_utils.py — is_valid_pick() (placeholder-grasp guard)
+# pose_utils.py — is_valid_pick() (invalid-grasp guard)
 if not all(math.isfinite(v) for v in (x, y, z)):
     return False
 return not (abs(x) < eps and abs(y) < eps and abs(z) < eps)
