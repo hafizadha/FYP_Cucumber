@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Launch the demo_controller alone (MoveIt must already be running).
-
-Standalone Week 3 driver — expects ``cocoabot_moveit_config demo.launch.py`` and
-the perception stack to be up. ``demo.launch.py`` wires this together
-with the camera + perception when ``with_sort:=true``.
-"""
+"""Launch the unified controller against an already-running arm and perception stack."""
 from __future__ import annotations
 
 import os
@@ -21,16 +16,24 @@ def generate_launch_description() -> LaunchDescription:
     share = get_package_share_directory("cucumber_control")
     params_file = os.path.join(share, "config", "demo.yaml")
 
+    parameters = {
+        "with_sort": ("true", bool),
+        "start_pose": ("scanning", str),
+        "stop_pose": ("rest", str),
+        "start_gripper": ("partial_open", str),
+        "stop_gripper": ("close", str),
+        "scan_pose": ("scanning", str),
+        "approach_height_m": ("0.08", float),
+        "lift_height_m": ("0.10", float),
+        "pick_z_offset_m": ("0.0", float),
+        "confidence_floor": ("0.5", float),
+        "constrain_orientation": ("true", bool),
+        "grasp_roll": ("3.14159", float),
+    }
     args = [
-        DeclareLaunchArgument("scan_pose", default_value="scanning"),
-        DeclareLaunchArgument("approach_height_m", default_value="0.08"),
-        DeclareLaunchArgument("lift_height_m", default_value="0.10"),
-        DeclareLaunchArgument("pick_z_offset_m", default_value="0.0"),
-        DeclareLaunchArgument("confidence_floor", default_value="0.5"),
-        DeclareLaunchArgument("constrain_orientation", default_value="true"),
-        DeclareLaunchArgument("grasp_roll", default_value="3.14159"),
+        DeclareLaunchArgument(name, default_value=default)
+        for name, (default, _) in parameters.items()
     ]
-
     node = Node(
         package="cucumber_control",
         executable="demo_controller",
@@ -38,30 +41,13 @@ def generate_launch_description() -> LaunchDescription:
         output="screen",
         parameters=[
             params_file,
-            {
-                "scan_pose": ParameterValue(
-                    LaunchConfiguration("scan_pose"), value_type=str
-                ),
-                "approach_height_m": ParameterValue(
-                    LaunchConfiguration("approach_height_m"), value_type=float
-                ),
-                "lift_height_m": ParameterValue(
-                    LaunchConfiguration("lift_height_m"), value_type=float
-                ),
-                "pick_z_offset_m": ParameterValue(
-                    LaunchConfiguration("pick_z_offset_m"), value_type=float
-                ),
-                "confidence_floor": ParameterValue(
-                    LaunchConfiguration("confidence_floor"), value_type=float
-                ),
-                "constrain_orientation": ParameterValue(
-                    LaunchConfiguration("constrain_orientation"), value_type=bool
-                ),
-                "grasp_roll": ParameterValue(
-                    LaunchConfiguration("grasp_roll"), value_type=float
-                ),
-            },
+            {name: ParameterValue(LaunchConfiguration(name), value_type=kind)
+             for name, (_, kind) in parameters.items()},
         ],
+        # The wrapper stops this launch before stopping MoveIt and allows the
+        # controller to cancel active motion and complete its return to rest.
+        sigterm_timeout="45",
+        sigkill_timeout="5",
     )
 
     return LaunchDescription(args + [node])

@@ -39,7 +39,7 @@ echo "[run_demo] Killing stale perception/camera processes..."
 # Every node this stack can leave behind — missing entries here leak ~1 GB per
 # rerun (torch/CUDA contexts are large), so the whole set is cleared.
 for pat in cucumber_seg_node cucumber_analysis_node cucumber_depth_node \
-           dashboard_bridge demo_controller arm_home \
+           dashboard_bridge demo_controller \
            orbbec_camera_node robot_arm_controller ros_robot_controller move_group; do
   pkill -9 -f "${pat}" 2>/dev/null || true
 done
@@ -66,20 +66,25 @@ source "${WS_DIR}/install/setup.bash"
 # move_group is headless-safe (MoveIt 3D sensors are disabled in
 # cucumber_bringup/cocoabot_arm.launch.py); RViz still needs a real DISPLAY.
 
-# ── Parse launch arguments first (so with_sort can set sensible defaults) ─────
-# Sorting is enabled by default. with_sort:=true runs cucumber_control/demo_controller, which owns the grade→sort
-# loop and moves the arm. Without it, grading happens but nothing acts on it.
-# The arm's only pose is "scanning" (its startup pose), so no pose override is
-# needed when sorting is enabled.
+# Sorting requires depth; homing still runs when grading-only mode is selected.
 WITH_ARM="true"
 WITH_SORT="true"
+RUN_DEPTH="true"
 ARGS=("$@")
+CONTROLLER_ARGS=()
 for a in "$@"; do
   case "$a" in
     with_arm:=*)  WITH_ARM="${a#with_arm:=}" ;;
     with_sort:=*) WITH_SORT="${a#with_sort:=}" ;;
+    run_depth:=*) RUN_DEPTH="${a#run_depth:=}" ;;
+    arm_start_pose:=*|arm_stop_pose:=*|arm_start_gripper:=*|arm_stop_gripper:=*)
+      CONTROLLER_ARGS+=("${a#arm_}") ;;
+    sort_scan_pose:=*|sort_approach_height_m:=*|sort_lift_height_m:=*|sort_pick_z_offset_m:=*|sort_confidence_floor:=*|sort_constrain_orientation:=*|sort_grasp_roll:=*)
+      CONTROLLER_ARGS+=("${a#sort_}") ;;
   esac
 done
+if [[ "${RUN_DEPTH}" != "true" ]]; then WITH_SORT="false"; fi
+CONTROLLER_ARGS+=("with_sort:=${WITH_SORT}")
 
 if [[ "${WITH_SORT}" == "true" && "${WITH_ARM}" == "true" ]]; then
   echo "[run_demo] SORT ENABLED (demo_controller holds the 'scanning' pose)."
@@ -90,56 +95,40 @@ fi
 echo "[run_demo] Motion is gated on /cucumber/system_ready (MoveIt + controllers + camera + perception)."
 echo "[run_demo] Launching cucumber_bringup/demo.launch.py..."
 
-# arm_home must outlive the rest of the launch long enough to drive the arm back
-# to rest. If it were launched by ros2 launch, Ctrl+C would tear down move_group
-# and the controllers at the same instant, so the return-to-rest trajectory
-# would hang and the node would be SIGKILLed. Instead we own its lifecycle here:
-# launch the stack without arm_home, run it as a sibling, and on shutdown signal
-# it first, wait for it to finish, and only then stop everything else.
+# The controller runs as a sibling launch, so Ctrl+C stops it before MoveIt
+# and the servo bridge. The controller launch owns typed parameters and allows
+# enough time for cancellation and the return-to-rest sequence.
 set -m
-ros2 launch cucumber_bringup demo.launch.py "${ARGS[@]}" run_arm_home:=false \
+ros2 launch cucumber_bringup demo.launch.py "${ARGS[@]}" run_demo_controller:=false \
   </dev/null &
 LAUNCH_PID=$!
 
-# Parse the arm_* launch arguments so the external arm_home gets the same poses.
-ARM_PARAMS=(--ros-args)
-for a in "${ARGS[@]}"; do
-  case "$a" in
-    arm_start_pose:=*)    ARM_PARAMS+=(-p "start_pose:=${a#arm_start_pose:=}") ;;
-    arm_stop_pose:=*)     ARM_PARAMS+=(-p "stop_pose:=${a#arm_stop_pose:=}") ;;
-    arm_start_gripper:=*) ARM_PARAMS+=(-p "start_gripper:=${a#arm_start_gripper:=}") ;;
-    arm_stop_gripper:=*)  ARM_PARAMS+=(-p "stop_gripper:=${a#arm_stop_gripper:=}") ;;
-  esac
-done
-
-ARM_HOME_PID=""
-if [[ "${WITH_ARM}" == "true" ]]; then
-  ARM_HOME_EXE="$(ros2 pkg prefix cucumber_control 2>/dev/null || true)/lib/cucumber_control/arm_home"
-  if [[ -x "${ARM_HOME_EXE}" ]]; then
-    "${ARM_HOME_EXE}" "${ARM_PARAMS[@]}" </dev/null &
-    ARM_HOME_PID=$!
-  else
-    echo "[run_demo] WARNING: cucumber_control/arm_home not found; arm won't home."
-  fi
+CONTROLLER_PID=""
+if [[ "${WITH_ARM}" == "true" ]] && ros2 pkg prefix cocoabot_moveit_config >/dev/null 2>&1 && ros2 pkg prefix cucumber_control >/dev/null 2>&1; then
+  ros2 launch cucumber_control demo_controller.launch.py "${CONTROLLER_ARGS[@]}" </dev/null &
+  CONTROLLER_PID=$!
+elif [[ "${WITH_ARM}" == "true" ]]; then
+  echo "[run_demo] WARNING: arm packages unavailable; running vision only."
 fi
 set +m
 
 shutdown() {
   trap - INT TERM
   echo "[run_demo] Shutdown requested."
-  # 1) Return the arm to rest first, while move_group + controllers are alive.
-  if [[ -n "${ARM_HOME_PID}" ]] && kill -0 "${ARM_HOME_PID}" 2>/dev/null; then
-    echo "[run_demo] Returning arm to rest before stopping..."
-    kill -INT "${ARM_HOME_PID}" 2>/dev/null || true
-    for _ in $(seq 1 200); do
-      kill -0 "${ARM_HOME_PID}" 2>/dev/null || break
+  # Stop the controller launch first; it signals its node, which cancels
+  # active motion and returns to rest before exiting.
+  if [[ -n "${CONTROLLER_PID}" ]] && kill -0 "${CONTROLLER_PID}" 2>/dev/null; then
+    echo "[run_demo] Stopping controller and returning arm to rest..."
+    kill -INT "${CONTROLLER_PID}" 2>/dev/null || true
+    for _ in $(seq 1 550); do
+      kill -0 "${CONTROLLER_PID}" 2>/dev/null || break
       sleep 0.1
     done
-    if kill -0 "${ARM_HOME_PID}" 2>/dev/null; then
-      echo "[run_demo] WARNING: arm_home did not finish; killing anyway."
-      kill -TERM "${ARM_HOME_PID}" 2>/dev/null || true
+    if kill -0 "${CONTROLLER_PID}" 2>/dev/null; then
+      echo "[run_demo] WARNING: controller shutdown timed out; check arm before restarting."
+      kill -KILL -- -"${CONTROLLER_PID}" 2>/dev/null || kill -KILL "${CONTROLLER_PID}" 2>/dev/null || true
     fi
-    wait "${ARM_HOME_PID}" 2>/dev/null || true
+    wait "${CONTROLLER_PID}" 2>/dev/null || true
   fi
   # 2) Now stop everything else.
   echo "[run_demo] Stopping remaining processes..."

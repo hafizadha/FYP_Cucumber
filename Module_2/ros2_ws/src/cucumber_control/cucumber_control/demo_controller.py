@@ -3,11 +3,12 @@
 
 State machine::
 
-    INIT     -> wait MoveIt/JTC, move to the scan pose (arm_home's "scanning")
+    INIT     -> wait MoveIt/JTC, home arm + set gripper, move to scan pose
     SCANNING -> scan_enable=true; wait for a fresh, valid GradeResult
     SORTING  -> scan_enable=false (latch); pre_grasp -> grasp -> close ->
                 lift -> sort_to_bin(grade) -> open -> return scan pose
              -> SCANNING (next cucumber)
+    STOP     -> stop sorting, close gripper, return to rest
 
 Safety: no (valid) ``GradeResult`` => no motion. A grade is only acted on when
 its ``pick_xyz`` is non-zero/finite, it carries no ``no_grasp`` flag, and its
@@ -34,7 +35,7 @@ from std_msgs.msg import Bool
 from cucumber_msgs.msg import GradeResult
 
 from cucumber_control.moveit_interface import (
-    FRAME_ID,
+    FRAME_ID, ARM_JOINTS, ARM_POSES, GRIPPER_POSES,
     MoveItInterface,
 )
 from cucumber_control.pose_utils import (
@@ -42,6 +43,12 @@ from cucumber_control.pose_utils import (
     clamp_z,
     down_yaw_quaternion,
 )
+
+# Original precise homing positions; sorting keeps its calibrated joint targets.
+HOME_POSES = {
+    "rest": [0.0] * 6,
+    "scanning": [math.radians(d) for d in (0, 62, -69, -65, 0, 0)],
+}
 
 # FSM states.
 INIT = "INIT"
@@ -54,11 +61,21 @@ class DemoController(Node):
     def __init__(self) -> None:
         super().__init__("demo_controller")
 
+        # Startup / shutdown. Sorting can be disabled without disabling homing.
+        self._with_sort = bool(self.declare_parameter("with_sort", True).value)
+        self._start_pose = str(self.declare_parameter("start_pose", "scanning").value)
+        self._stop_pose = str(self.declare_parameter("stop_pose", "rest").value)
+        self._start_gripper = str(self.declare_parameter("start_gripper", "partial_open").value)
+        self._stop_gripper = str(self.declare_parameter("stop_gripper", "close").value)
+        self._stop_dur = float(self.declare_parameter("stop_duration", 2.0).value)
+        self._grip_dur = float(self.declare_parameter("gripper_duration", 1.5).value)
+        self._at_start = False
+        self._stop = threading.Event()
+
         # Pose / planning.
         self.declare_parameter("arm_group", "arm_group")
         self.declare_parameter("ee_link", "tcp_link")
-        # Pose the arm holds while scanning for a cucumber. This is the same
-        # pose arm_home uses at startup (camera pointed at the tray).
+        # Pose the arm holds while scanning for a cucumber.
         self.declare_parameter("scan_pose", "scanning")
         self.declare_parameter("velocity_scaling", 0.3)
         self.declare_parameter("accel_scaling", 0.3)
@@ -131,16 +148,15 @@ class DemoController(Node):
             ee_link=self._ee_link,
             velocity_scaling=float(self.get_parameter("velocity_scaling").value),
             accel_scaling=float(self.get_parameter("accel_scaling").value),
+            stop_event=self._stop,
         )
 
         self._scan_pub = self.create_publisher(Bool, self._scan_enable_topic, 10)
         self._grade: GradeResult | None = None
-        self._grade_t = 0.0
         self._grade_sub = self.create_subscription(
             GradeResult, self._grade_topic, self._on_grade, 10
         )
         self._state = INIT
-        self._stop = threading.Event()
 
         # Latched startup gate (system_ready).
         self._ready = False
@@ -207,7 +223,6 @@ class DemoController(Node):
 
     def _on_grade(self, msg: GradeResult) -> None:
         self._grade = msg
-        self._grade_t = time.monotonic()
 
     def _take_grade(self) -> GradeResult | None:
         """Return the pending grade iff it is a valid, actionable grasp."""
@@ -260,34 +275,72 @@ class DemoController(Node):
     # FSM
 
     def run(self) -> None:
-        if not self._wait_ready():
+        if not self._wait_ready() or self._stop.is_set():
             self.get_logger().error("System not ready; demo_controller idle.")
             return
         if not self._iface.wait_for_servers():
             self.get_logger().error("Servers unavailable; demo_controller idle.")
             return
+        if self._start_pose not in HOME_POSES or self._stop_pose not in HOME_POSES:
+            self.get_logger().error("Unknown start/stop pose; not moving.")
+            return
+        if self._start_gripper not in GRIPPER_POSES or self._stop_gripper not in GRIPPER_POSES:
+            self.get_logger().error("Unknown start/stop gripper state; not moving.")
+            return
+        if self._with_sort and self._scan_pose not in ARM_POSES:
+            self.get_logger().error("Unknown scan pose; not moving.")
+            return
 
-        self.get_logger().info(f"INIT: moving to scan pose '{self._scan_pose}'")
-        if not self._iface.arm_to(self._scan_pose):
-            self.get_logger().warn(
-                f"Could not reach '{self._scan_pose}'; continuing anyway."
-            )
-
-        while rclpy.ok() and not self._stop.is_set():
-            self._state = SCANNING
-            self.set_scan(True)
-            grade = self._wait_for_grade()
-            if grade is None:
-                break
-            self._state = SORTING
+        if self._with_sort:
             self.set_scan(False)
-            self.sort(grade)
+        self.get_logger().info(f"INIT: homing to '{self._start_pose}'")
+        self._at_start = self._iface.plan_to_joints(
+            ARM_JOINTS, HOME_POSES[self._start_pose], group="arm_group", timeout=120.0,
+        )
+        if not self._at_start or self._stop.is_set():
+            return
+        if not self._iface.home_gripper(self._start_gripper, self._grip_dur):
+            return
 
-            # Return  back to scan post
-            self._iface.arm_to(self._scan_pose)
+        if self._with_sort and not self._stop.is_set():
+            if not self._iface.arm_to(self._scan_pose):
+                self.get_logger().error("Could not reach scan pose; sorting disabled.")
+            else:
+                # Ignore any grade queued before startup/homing finished.
+                self._grade = None
+                while rclpy.ok() and not self._stop.is_set():
+                    self._state = SCANNING
+                    self.set_scan(True)
+                    grade = self._wait_for_grade()
+                    if grade is None:
+                        break
+                    self._state = SORTING
+                    self.set_scan(False)
+                    self.sort(grade)
+                    if self._stop.is_set() or not self._iface.motion_settled:
+                        break
+                    if not self._iface.arm_to(self._scan_pose):
+                        self.get_logger().error("Could not return to scan pose; sorting stopped.")
+                        break
 
+        # Vision-only mode and grade-timeout mode still keep the arm homed.
+        while rclpy.ok() and not self._stop.is_set():
+            rclpy.spin_once(self, timeout_sec=0.1)
+
+    def shutdown_arm(self) -> bool:
         self._state = STOPPED
-        self.get_logger().info("demo_controller stopped.")
+        if not self._at_start or not rclpy.ok():
+            return True
+        if self._with_sort:
+            self.set_scan(False)
+        if not self._iface.motion_settled:
+            self.get_logger().error("Motion state unknown; skipping return-to-rest.")
+            return False
+        self.get_logger().info(f"Shutdown: closing gripper and returning to '{self._stop_pose}'")
+        self._iface.home_gripper(self._stop_gripper, self._grip_dur, cleanup=True)
+        if not self._iface.motion_settled:
+            return False
+        return self._iface.return_to_rest(HOME_POSES[self._stop_pose], self._stop_dur)
 
     def _wait_for_grade(self) -> GradeResult | None:
         deadline = (
@@ -348,16 +401,19 @@ class DemoController(Node):
 def main() -> None:
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = DemoController()
-    stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(sig, lambda *_: (stop.set(), node._stop.set()))
+        signal.signal(sig, lambda *_: node._stop.set())
 
     try:
         node.run()
     finally:
-        node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+        try:
+            if not node.shutdown_arm():
+                node.get_logger().error("Return-to-rest failed; check the arm before restarting.")
+        finally:
+            node.destroy_node()
+            if rclpy.ok():
+                rclpy.shutdown()
 
 
 if __name__ == "__main__":

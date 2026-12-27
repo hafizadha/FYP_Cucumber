@@ -6,8 +6,15 @@
     # MoveIt group / end-effector link (must match the SRDF).
     arm_group: arm_group
     ee_link: tcp_link
-    # Named joint pose the arm holds while scanning for a cucumber. Must match
-    # arm_home's startup pose so the camera keeps pointing at the tray.
+    # Unified controller: home before grading and return to rest on shutdown.
+    with_sort: true
+    start_pose: scanning
+    stop_pose: rest
+    start_gripper: partial_open
+    stop_gripper: close
+    stop_duration: 2.0
+    gripper_duration: 1.5
+    # Named joint pose for scanning during sorting.
     scan_pose: scanning
 
     # Planning.

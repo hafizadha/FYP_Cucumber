@@ -82,9 +82,9 @@ def generate_launch_description() -> LaunchDescription:
             description="Open RViz with the arm (heavy; opt-in for debugging).",
         ),
         DeclareLaunchArgument(
-            "run_arm_home", default_value="true",
+            "run_demo_controller", default_value="true",
             description=(
-                "Run the arm_home node inside this launch. Set false when an "
+                "Run the unified demo controller inside this launch. Set false when an "
                 "external coordinator (run_demo.sh) owns its lifecycle so "
                 "the arm can return to rest before the stack is torn down."
             ),
@@ -97,7 +97,7 @@ def generate_launch_description() -> LaunchDescription:
             "with_sort", default_value="true",
             description=(
                 "Run demo_controller (Week 3 grade->sort FSM). Requires the arm; "
-                "the controller holds the 'scanning' pose, same as arm_home."
+                "the controller holds the 'scanning' pose."
             ),
         ),
         DeclareLaunchArgument("sort_scan_pose", default_value="scanning"),
@@ -184,32 +184,7 @@ def generate_launch_description() -> LaunchDescription:
             launch_arguments={"use_rviz": LaunchConfiguration("arm_rviz")}.items(),
             condition=IfCondition(LaunchConfiguration("with_arm")),
         )
-        arm_home = Node(
-            package="cucumber_control",
-            executable="arm_home",
-            name="arm_home",
-            output="screen",
-            parameters=[{
-                "start_pose": ParameterValue(
-                    LaunchConfiguration("arm_start_pose"), value_type=str
-                ),
-                "stop_pose": ParameterValue(
-                    LaunchConfiguration("arm_stop_pose"), value_type=str
-                ),
-                "start_gripper": ParameterValue(
-                    LaunchConfiguration("arm_start_gripper"), value_type=str
-                ),
-                "stop_gripper": ParameterValue(
-                    LaunchConfiguration("arm_stop_gripper"), value_type=str
-                ),
-            }],
-            condition=IfCondition(PythonExpression([
-                "'", LaunchConfiguration("with_arm"), "' == 'true' and '",
-                LaunchConfiguration("run_arm_home"), "' == 'true'",
-            ])),
-        )
-        # arm_home self-gates on /cucumber/system_ready before moving.
-        actions += [arm_demo, arm_home]
+        actions.append(arm_demo)
 
     # Real hardware bridge (optional)
     hardware = IncludeLaunchDescription(
@@ -236,49 +211,38 @@ def generate_launch_description() -> LaunchDescription:
         )
 
     if control_available and arm_available:
-        demo_params = os.path.join(control_share, "config", "demo.yaml")
-        demo_controller = Node(
-            package="cucumber_control",
-            executable="demo_controller",
-            name="demo_controller",
-            output="screen",
-            parameters=[
-                demo_params,
-                {
-                    "scan_pose": ParameterValue(
-                        LaunchConfiguration("sort_scan_pose"), value_type=str
-                    ),
-                    "approach_height_m": ParameterValue(
-                        LaunchConfiguration("sort_approach_height_m"), value_type=float
-                    ),
-                    "lift_height_m": ParameterValue(
-                        LaunchConfiguration("sort_lift_height_m"), value_type=float
-                    ),
-                    "pick_z_offset_m": ParameterValue(
-                        LaunchConfiguration("sort_pick_z_offset_m"), value_type=float
-                    ),
-                    "confidence_floor": ParameterValue(
-                        LaunchConfiguration("sort_confidence_floor"), value_type=float
-                    ),
-                    "constrain_orientation": ParameterValue(
-                        LaunchConfiguration("sort_constrain_orientation"), value_type=bool
-                    ),
-                    "grasp_roll": ParameterValue(
-                        LaunchConfiguration("sort_grasp_roll"), value_type=float
-                    ),
-                },
-            ],
+        # One controller owns homing, sorting and return-to-rest.
+        mapping = {
+            "start_pose": "arm_start_pose",
+            "stop_pose": "arm_stop_pose",
+            "start_gripper": "arm_start_gripper",
+            "stop_gripper": "arm_stop_gripper",
+            "scan_pose": "sort_scan_pose",
+            "approach_height_m": "sort_approach_height_m",
+            "lift_height_m": "sort_lift_height_m",
+            "pick_z_offset_m": "sort_pick_z_offset_m",
+            "confidence_floor": "sort_confidence_floor",
+            "constrain_orientation": "sort_constrain_orientation",
+            "grasp_roll": "sort_grasp_roll",
+        }
+        controller_args = {name: LaunchConfiguration(arg) for name, arg in mapping.items()}
+        controller_args["with_sort"] = PythonExpression([
+            "'true' if '", LaunchConfiguration("with_sort"), "' == 'true' and '",
+            LaunchConfiguration("run_depth"), "' == 'true' else 'false'",
+        ])
+        actions.append(IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(control_share, "launch", "demo_controller.launch.py")
+            ),
+            launch_arguments=controller_args.items(),
             condition=IfCondition(PythonExpression([
-                "'", LaunchConfiguration("with_sort"), "' == 'true' and '",
-                LaunchConfiguration("with_arm"), "' == 'true' and '",
-                LaunchConfiguration("run_depth"), "' == 'true'",
+                "'", LaunchConfiguration("with_arm"), "' == 'true' and '",
+                LaunchConfiguration("run_demo_controller"), "' == 'true'",
             ])),
-        )
-        # demo_controller self-gates on /cucumber/system_ready before INIT.
-        actions.append(demo_controller)
+        ))
 
     # Startup readiness gate (system_ready)
-    # No motion happens (arm_home, demo_controller, servo bridge) until every
+    # No motion happens (demo_controller, servo bridge) until every
     # required subsystem is up and this node publishes a latched 'true'.
     if control_available:
         require_arm = ParameterValue(

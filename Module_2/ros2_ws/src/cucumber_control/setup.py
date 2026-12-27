@@ -24,7 +24,6 @@ setup(
     entry_points={
         "console_scripts": [
             "demo_controller = cucumber_control.demo_controller:main",
-            "arm_home = cucumber_control.arm_home:main",
             "system_ready = cucumber_control.system_ready:main",
         ],
     },
