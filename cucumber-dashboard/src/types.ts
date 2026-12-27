@@ -65,8 +65,6 @@ export interface LiveFrame {
   url: string | null
   /** Detected cucumber instance ids currently in frame. */
   instanceIds: string[]
-  /** Segmentation bounds in fractions of the source image, from the top left. */
-  detectionBox?: { x: number; y: number; width: number; height: number } | null
 }
 
 export interface LiveState {

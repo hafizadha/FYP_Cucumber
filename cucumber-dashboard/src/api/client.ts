@@ -213,7 +213,7 @@ export function createHttpApi(connection: ConnectionSettings): CucumberApi {
         const timeout = window.setTimeout(abort, 10000)
         try {
           const options = { signal: request.signal, cache: 'no-store' } as const
-          const response = await fetch(`${base}/health`, options)
+          const response = await fetch(`${base}/health?include_records=false`, options)
           if (!response.ok) throw new Error('Health request failed')
           const state = await response.json() as {
             robotConnected?: boolean

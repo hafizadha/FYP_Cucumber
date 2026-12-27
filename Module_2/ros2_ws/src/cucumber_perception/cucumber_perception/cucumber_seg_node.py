@@ -198,32 +198,22 @@ class CucumberSegNode(Node):
             self._publish_vis_frame(result.plot(), msg.header)
             self._last_vis = time.monotonic()
 
-        detections = self._extract_detections(result, frame, msg.header)
-        if detections is None:
-            return
-
-        best_idx = int(np.argmax(detections["conf"]))
-        detection = self._build_detection(
-            detections, best_idx, frame, result, msg.header
-        )
-        if detection is not None:
-            self._det_pub.publish(detection)
-
-    def _extract_detections(self, result, frame: np.ndarray, header) -> dict | None:
         masks = getattr(result, "masks", None)
         boxes = getattr(result, "boxes", None)
         if masks is None or boxes is None or len(boxes) == 0:
-            return None
+            return
 
-        conf = boxes.conf.detach().cpu().numpy().astype(np.float32)
-        mask_data = masks.data.detach().cpu().numpy()  # [n, hm, wm]
-        return {"conf": conf, "masks": mask_data}
+        confidence = boxes.conf.detach().cpu().numpy().astype(np.float32)
+        best_idx = int(np.argmax(confidence))
+        mask_small = masks.data[best_idx].detach().cpu().numpy()
+        detection = self._build_detection(mask_small, float(confidence[best_idx]), frame, msg.header)
+        if detection is not None:
+            self._det_pub.publish(detection)
 
-    def _build_detection(self, detections, idx, frame, result, header):
+    def _build_detection(self, mask_small: np.ndarray, confidence: float, frame: np.ndarray, header):
         h, w = frame.shape[:2]
 
         # Full-resolution binary mask for the chosen instance.
-        mask_small = detections["masks"][idx]
         if mask_small.shape != (h, w):
             mask_small = cv2.resize(
                 mask_small, (w, h), interpolation=cv2.INTER_NEAREST
@@ -259,7 +249,7 @@ class CucumberSegNode(Node):
         out = CucumberDetection()
         out.header = header
         out.instance_id = instance_id
-        out.confidence = float(detections["conf"][idx])
+        out.confidence = confidence
         out.image_width = int(w)
         out.image_height = int(h)
         out.bbox_x = bx1
@@ -271,9 +261,8 @@ class CucumberSegNode(Node):
         out.mask_area = int(xs.size)
 
         if self._publish_roi and bw > 0 and bh > 0:
-            mask = mask_bool.astype(np.uint8) * 255
             crop_bgr = frame[by1:by2, bx1:bx2]
-            crop_mask = mask[by1:by2, bx1:bx2]
+            crop_mask = mask_bool[by1:by2, bx1:bx2].astype(np.uint8) * 255
             roi_bgra = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2BGRA)
             roi_bgra[:, :, 3] = crop_mask
             out.roi_width = int(bw)

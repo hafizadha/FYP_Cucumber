@@ -64,7 +64,7 @@ def create_app(
         return settings.public_base_url or str(request.base_url).rstrip("/")
 
     @app.get("/health")
-    def health(request: Request) -> dict:
+    def health(request: Request, include_records: bool = True) -> dict:
         live = {"robotConnected": False, "armStatus": "IDLE", "frame": None, "latestGradeId": None}
         if telemetry is not None:
             live.update(telemetry.live_state(media_base(request)))
@@ -75,13 +75,15 @@ def create_app(
                 live["robotConnected"] = True
             except (OSError, ValueError, KeyError):
                 pass
-        return {
+        status = {
             **live,
             "ok": True,
-            "records": store.count(),
             "robot": settings.robot_api_base_url or None,
             "inference": inferencer.available(),
         }
+        if include_records:
+            status["records"] = store.count()
+        return status
 
     @app.get("/records")
     def list_records(request: Request) -> list:

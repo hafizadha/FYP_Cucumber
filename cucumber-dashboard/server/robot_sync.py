@@ -90,7 +90,7 @@ class RobotSync:
             self._poll_thread.join()
 
     def live_state(self) -> dict:
-        state = self.client.get_json("/health")
+        state = self.client.get_json("/health?include_records=false")
         grade_id = state.get("latestGradeId")
         if grade_id != self._last_grade_id:
             self._last_grade_id = grade_id

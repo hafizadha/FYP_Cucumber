@@ -302,20 +302,6 @@ class RecordStore:
             ).fetchall()
         return [self._row_to_record(row, media_base) for row in rows]
 
-    def latest_record(self, media_base: str) -> dict | None:
-        with closing(self._connect()) as conn:
-            row = conn.execute(
-                """
-                SELECT r.*, GROUP_CONCAT(i.kind) AS image_kinds
-                FROM records AS r
-                LEFT JOIN record_images AS i ON i.record_id = r.id
-                GROUP BY r.id
-                ORDER BY r.timestamp DESC
-                LIMIT 1
-                """
-            ).fetchone()
-        return self._row_to_record(row, media_base) if row is not None else None
-
     def get_record(self, record_id: str, media_base: str) -> dict | None:
         with closing(self._connect()) as conn:
             row = conn.execute(

@@ -37,7 +37,7 @@ def test_live_state_proxies_frame_and_grade():
         "armStatus": "GRADING", "latestGradeId": "cuke_0001",
         "frame": {"url": "http://localhost:8000/media/live.jpg?v=42", "instanceIds": ["cucumber"]},
     }
-    sync.client.get_json.assert_called_once_with("/health")
+    sync.client.get_json.assert_called_once_with("/health?include_records=false")
 
 
 def test_stale_frame():
