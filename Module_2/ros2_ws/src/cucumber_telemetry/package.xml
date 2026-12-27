@@ -3,7 +3,7 @@
 <package format="3">
   <name>cucumber_telemetry</name>
   <version>0.1.0</version>
-  <description>Dashboard telemetry bridge: ROS topics -> REST + WebSocket for the cucumber grading dashboard (Module 2).</description>
+  <description>Dashboard telemetry bridge: ROS topics -> HTTP for the cucumber grading dashboard (Module 2).</description>
   <maintainer email="hafizadhaazahari@gmail.com">hafizadha</maintainer>
   <license>MIT</license>
 

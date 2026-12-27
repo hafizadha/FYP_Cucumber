@@ -107,16 +107,15 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("sort_confidence_floor", default_value="0.5"),
         DeclareLaunchArgument("sort_constrain_orientation", default_value="true"),
         DeclareLaunchArgument("sort_grasp_roll", default_value="3.14159"),
-        # Dashboard telemetry (REST + WebSocket)
+        # Dashboard telemetry (HTTP)
         DeclareLaunchArgument(
             "with_dashboard", default_value="true",
             description=(
-                "Run dashboard_bridge (REST :8000 + WS :8765) for the laptop "
+                "Run dashboard_bridge (HTTP :8000) for the laptop "
                 "dashboard. Also enables the annotated YOLO preview."
             ),
         ),
         DeclareLaunchArgument("dashboard_http_port", default_value="8000"),
-        DeclareLaunchArgument("dashboard_ws_port", default_value="8765"),
         DeclareLaunchArgument(
             "dashboard_public_host", default_value="",
             description="Robot IP used in image URLs (empty => auto-detect).",
@@ -330,9 +329,6 @@ def generate_launch_description() -> LaunchDescription:
                 {
                     "http_port": ParameterValue(
                         LaunchConfiguration("dashboard_http_port"), value_type=int
-                    ),
-                    "ws_port": ParameterValue(
-                        LaunchConfiguration("dashboard_ws_port"), value_type=int
                     ),
                     "public_host": ParameterValue(
                         LaunchConfiguration("dashboard_public_host"), value_type=str

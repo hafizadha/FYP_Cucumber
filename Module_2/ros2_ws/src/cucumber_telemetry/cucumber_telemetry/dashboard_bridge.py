@@ -1,53 +1,24 @@
 #!/usr/bin/env python3
-"""dashboard_bridge — ROS topics -> REST + WebSocket for the cucumber dashboard.
+"""ROS observation -> HTTP API for the cucumber dashboard.
 
-The laptop dashboard (``/home/hafizadha/FYP/cucumber-dashboard``) is a browser
-app: it cannot consume a raw socket, so this node exposes the contract described
-in its ``src/api/client.ts``:
-
-    REST  GET  /records              -> list[CucumberRecord] (newest first)
-          GET  /records/{id}         -> CucumberRecord | 404
-          DELETE /records/{id}       -> delete record + images
-          GET  /analytics?days=7     -> aggregated grading analytics
-          GET  /settings/thresholds  -> ThresholdSettings
-          PUT  /settings/thresholds  -> persist to Module_1/config.yaml
-          GET  /media/live.jpg       -> latest annotated camera frame (JPEG)
-          GET  /media/records/{id}/{kind}
-                                     -> record image BLOB (from SQLite)
-    WS    /live                      -> {type: connect|disconnect|frame|grade|arm}
-
-The bridge subscribes to the grading topics, buffers each cucumber's sub-results
-by ``instance_id``, and on ``GradeResult`` assembles one ``CucumberRecord``,
-persists it (plus image BLOBs) in SQLite, and pushes it to every connected
-dashboard. The browser points
-``apiBaseUrl`` at ``http://<robot-ip>:8000`` and ``wsUrl`` at
-``ws://<robot-ip>:8765/live`` (ports configurable).
-
-Design notes:
-* Records and images are persisted by :class:`RecordStore`; the REST API never
-  serves the analysis/snapshot directories directly.
-* Never blocks the sort pipeline: ROS callbacks only touch short-lived SQLite
-  transactions and schedule WebSocket sends; uvicorn runs on background threads.
-* If the laptop is absent the bridge just buffers/churns; grading is unaffected.
-* ``armStatus`` is derived by observation (``/cucumber/scan_enable`` + grade
-  timing), so no change to ``demo_controller`` is needed.
+The dashboard polls GET /health, /records, /analytics and /media/live.jpg.
+Grading records and inspection images are persisted in SQLite. Settings and
+record deletion remain available via their existing REST endpoints.
+ROS callbacks never wait for browser requests.
 """
 from __future__ import annotations
 
-import asyncio
 import mimetypes
 import socket
 import threading
 import time
-from collections import deque
-from contextlib import suppress
 from pathlib import Path
 
 import cv2
 import numpy as np
 import rclpy
 import uvicorn
-from fastapi import FastAPI, Response, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
@@ -78,58 +49,6 @@ from cucumber_telemetry.thresholds import load_thresholds, save_thresholds
 
 DEFAULT_LIVE_FRAME_TOPIC = "/cucumber/vis_frame"
 LIVE_FRAME_MAX_AGE_S = 4.0
-LIVE_SEND_TIMEOUT_S = 5.0
-LIVE_MAX_QUEUED_UPDATES = 64
-
-
-class _LiveMailbox:
-    """Queue ordered updates and keep one replaceable camera event per client."""
-
-    def __init__(self) -> None:
-        self._loop = asyncio.get_running_loop()
-        self._ready = asyncio.Event()
-        self._lock = threading.Lock()
-        self._updates: deque[dict] = deque()
-        self._frame: dict | None = None
-        self._overflow = False
-
-    def offer(self, event: dict) -> None:
-        with self._lock:
-            if self._overflow:
-                return
-            was_empty = not self._updates and self._frame is None
-            if event["type"] == "frame":
-                self._frame = event
-            elif len(self._updates) < LIVE_MAX_QUEUED_UPDATES:
-                self._updates.append(event)
-            else:
-                self._overflow = True
-        if was_empty:
-            self._loop.call_soon_threadsafe(self._ready.set)
-
-    async def next_event(self) -> dict | None:
-        while True:
-            with self._lock:
-                if self._overflow:
-                    return None
-                if self._updates:
-                    return self._updates.popleft()
-                if self._frame is not None:
-                    event, self._frame = self._frame, None
-                    return event
-                self._ready.clear()
-            await self._ready.wait()
-
-    async def send(self, ws: WebSocket) -> None:
-        while (event := await self.next_event()) is not None:
-            await asyncio.wait_for(ws.send_json(event), timeout=LIVE_SEND_TIMEOUT_S)
-        # A stalled client can reconnect and reload persisted grades from REST.
-        await asyncio.wait_for(ws.close(code=1013), timeout=1.0)
-
-
-async def _wait_for_disconnect(ws: WebSocket) -> None:
-    async for _ in ws.iter_text():
-        pass
 
 
 def _is_raw_image_topic(topic: str) -> bool:
@@ -195,7 +114,6 @@ class DashboardBridge(Node):
         # Server
         self.declare_parameter("bind_host", "0.0.0.0")
         self.declare_parameter("http_port", 8000)
-        self.declare_parameter("ws_port", 8765)
         # Empty => auto-detect the robot's primary IP for absolute image URLs.
         self.declare_parameter("public_host", "")
         self.declare_parameter("cors_origins", ["*"])
@@ -224,7 +142,6 @@ class DashboardBridge(Node):
 
         self._bind_host = str(self.get_parameter("bind_host").value)
         self._http_port = int(self.get_parameter("http_port").value)
-        self._ws_port = int(self.get_parameter("ws_port").value)
         self._jpeg_quality = int(self.get_parameter("jpeg_quality").value)
         self._preview_max_width = int(self.get_parameter("preview_max_width").value)
         self._history_max = int(self.get_parameter("history_max").value)
@@ -290,11 +207,6 @@ class DashboardBridge(Node):
         self._instance_ids: list[str] = []
         self._last_detection = 0.0
         self._next_frame_at = 0.0
-        # NOTE: do not name this ``_clients`` — rclpy.node.Node owns that name
-        # for its service clients and the executor would iterate our dicts.
-        self._ws_clients: set[_LiveMailbox] = set()
-        self._servers: list[uvicorn.Server] = []
-        self._threads: list[threading.Thread] = []
 
         # Subscriptions
         # Keep camera receipt runnable while the default group saves a grade.
@@ -334,10 +246,9 @@ class DashboardBridge(Node):
         self.create_timer(1.0, self._tick)
 
         self._app = self._create_app()
-        self._start_servers()
+        self._start_server()
         self.get_logger().info(
             f"dashboard_bridge up: REST http://{self._bind_host}:{self._http_port} "
-            f"| WS ws://{self._bind_host}:{self._ws_port}/live "
             f"| public http://{self._public_host}:{self._http_port} "
             f"| live feed {self._live_frame_topic}"
         )
@@ -350,8 +261,8 @@ class DashboardBridge(Node):
 
     def _on_live_frame(self, msg: Image) -> None:
         now = time.monotonic()
-        # Throttle before allocating/converting the full image, not just the
-        # WebSocket event. The cached JPEG then stays valid between previews.
+        # Throttle before allocating/converting the full image.
+        # HTTP viewers share the cached JPEG for each frame.
         with self._lock:
             # Allow slight arrival jitter when the input matches the preview rate.
             if now + 0.1 * self._frame_period < self._next_frame_at:
@@ -363,10 +274,7 @@ class DashboardBridge(Node):
             self._live_frame = frame
             self._live_frame_at = now
             self._live_frame_seq += 1
-            seq = self._live_frame_seq
             self._next_frame_at = max(self._next_frame_at, now) + self._frame_period
-            ids = list(self._instance_ids)
-        self._broadcast({"type": "frame", "frame": {"url": self._live_url(seq), "instanceIds": ids}})
 
     def _on_detection(self, msg: CucumberDetection) -> None:
         with self._lock:
@@ -440,11 +348,9 @@ class DashboardBridge(Node):
 
         self.get_logger().info(
             f"record {record_id} grade {record['grade']} "
-            f"(conf {record['confidence']:.2f}) -> dashboard "
-            f"({len(self._ws_clients)} client(s))"
+            f"(conf {record['confidence']:.2f}) saved"
         )
         self._set_arm(ARM_GRADING)
-        self._broadcast({"type": "grade", "record": record})
 
     def _tick(self) -> None:
         now = time.monotonic()
@@ -491,10 +397,7 @@ class DashboardBridge(Node):
 
     def _set_arm(self, status: str) -> None:
         with self._lock:
-            changed = status != self._arm_status
             self._arm_status = status
-        if changed:
-            self._broadcast({"type": "arm", "status": status})
 
     # FastAPI app
 
@@ -538,12 +441,19 @@ class DashboardBridge(Node):
         def health() -> dict:
             with self._lock:
                 arm_status = self._arm_status
-                clients = len(self._ws_clients)
+                fresh = (
+                    self._live_frame is not None
+                    and time.monotonic() - self._live_frame_at <= LIVE_FRAME_MAX_AGE_S
+                )
+                frame = {
+                    "url": self._live_url(self._live_frame_seq),
+                    "instanceIds": list(self._instance_ids),
+                } if fresh else None
             return {
                 "ok": True,
                 "records": self._store.count(),
-                "clients": clients,
                 "armStatus": arm_status,
+                "frame": frame,
             }
 
         @app.get("/records")
@@ -605,79 +515,24 @@ class DashboardBridge(Node):
                 headers={"Cache-Control": "public, max-age=31536000, immutable"},
             )
 
-        @app.websocket("/live")
-        async def live(ws: WebSocket) -> None:
-            await ws.accept()
-            client = _LiveMailbox()
-            with self._lock:
-                client.offer({"type": "connect"})
-                client.offer({"type": "arm", "status": self._arm_status})
-                if (
-                    self._live_frame is not None
-                    and time.monotonic() - self._live_frame_at <= LIVE_FRAME_MAX_AGE_S
-                ):
-                    client.offer({
-                        "type": "frame",
-                        "frame": {"url": self._live_url(self._live_frame_seq), "instanceIds": []},
-                    })
-                self._ws_clients.add(client)
-            tasks = {
-                asyncio.create_task(client.send(ws)),
-                asyncio.create_task(_wait_for_disconnect(ws)),
-            }
-            try:
-                done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-                for task in done:
-                    task.result()
-            except asyncio.TimeoutError:
-                with suppress(WebSocketDisconnect, OSError, RuntimeError, asyncio.TimeoutError):
-                    await asyncio.wait_for(ws.close(code=1013), timeout=1.0)
-            except (WebSocketDisconnect, OSError, RuntimeError):
-                pass
-            finally:
-                with self._lock:
-                    self._ws_clients.discard(client)
-                for task in tasks:
-                    task.cancel()
-                await asyncio.gather(*tasks, return_exceptions=True)
-
         return app
-
-    # WebSocket fan-out (called from the ROS executor threads)
-
-    def _broadcast(self, event: dict) -> None:
-        with self._lock:
-            for client in self._ws_clients.copy():
-                try:
-                    client.offer(event)
-                except RuntimeError:
-                    # The client's event loop has already shut down.
-                    self._ws_clients.discard(client)
 
     # Lifecycle
 
-    def _start_servers(self) -> None:
-        ports = [self._http_port]
-        if self._ws_port and self._ws_port != self._http_port:
-            ports.append(self._ws_port)
-        for port in ports:
-            config = uvicorn.Config(
-                self._app, host=self._bind_host, port=port,
-                log_level="warning", access_log=False,
-            )
-            server = uvicorn.Server(config)
-            thread = threading.Thread(
-                target=server.run, name=f"dashboard-uvicorn-{port}", daemon=True
-            )
-            thread.start()
-            self._servers.append(server)
-            self._threads.append(thread)
+    def _start_server(self) -> None:
+        config = uvicorn.Config(
+            self._app, host=self._bind_host, port=self._http_port,
+            ws="none", log_level="warning", access_log=False,
+        )
+        self._server = uvicorn.Server(config)
+        self._thread = threading.Thread(
+            target=self._server.run, name="dashboard-http", daemon=True,
+        )
+        self._thread.start()
 
     def shutdown(self) -> None:
-        for server in self._servers:
-            server.should_exit = True
-        for thread in self._threads:
-            thread.join(timeout=2.0)
+        self._server.should_exit = True
+        self._thread.join(timeout=2.0)
 
 
 def main(args=None) -> None:

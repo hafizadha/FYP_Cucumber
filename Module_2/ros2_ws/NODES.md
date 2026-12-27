@@ -49,7 +49,7 @@
  /cucumber/vis_frame ──────────────┐
  /cucumber/detections ─────────────┤
  /cucumber/curvature_result ───────┤
- /cucumber/colour_result ──────────┼──▶ dashboard_bridge ──▶ REST + WebSocket
+ /cucumber/colour_result ──────────┼──▶ dashboard_bridge ──▶ HTTP
  /cucumber/defect_result ──────────┤
  /cucumber/grade_result ───────────┤
  /cucumber/scan_enable ────────────┘
@@ -680,7 +680,7 @@ demo_controller
 
 ### Role
 
-Bridges ROS topics to the laptop dashboard, which speaks HTTP + WebSocket, not
+Bridges ROS topics to the laptop dashboard, which polls HTTP, not
 ROS. It is an **observer**: it never publishes control commands and never
 blocks the sort pipeline.
 
@@ -700,17 +700,15 @@ REST:
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /health` | record/client/arm status |
+| `GET /health` | record count, arm status and current frame metadata |
 | `GET /records` | newest-first history |
 | `GET /records/{id}` | one record |
 | `GET /settings/thresholds` | read Module 1 thresholds |
 | `PUT /settings/thresholds` | persist thresholds to `Module_1/config.yaml` |
-| `GET /media/live.jpg` | latest raw camera frame |
+| `GET /media/live.jpg` | latest annotated camera frame |
 | `GET /media/records/{id}/{kind}` | record image BLOB from SQLite |
 
-WebSocket:
-
-- `/live` → events `connect`, `arm`, `frame`, `grade`
+The browser dashboard polls `/health`, `/records`, `/analytics` and `/media/live.jpg` on port 8000.
 
 ### Internal flow
 
@@ -718,51 +716,14 @@ WebSocket:
 2. Buffers curvature/colour/defect results **by `instance_id`**.
 3. On `GradeResult`, looks up the matching sub-results.
 4. Assembles a `CucumberRecord` with `build_record()`.
-5. Encodes the frame and reads the Module 1 analysis PNGs.
+5. Reads the Module 1 analysis PNGs.
 6. Persists the record and image BLOBs in SQLite (`cucumber.db`).
-7. Pushes the record to all connected dashboards.
+7. The record is available to HTTP clients immediately after persistence.
 8. `GET /records` returns the newest `history_max` rows from SQLite.
 
-### Code — correlate sub-results and build a record
+### Record persistence
 
-```python
-# dashboard_bridge.py
-def _on_grade(self, msg):
-    iid = str(msg.instance_id)
-
-    with self._lock:
-        curvature = self._curv.get(iid)
-        colour = self._colour.get(iid)
-        defects = self._defect.get(iid)
-        frame = self._latest_frame
-
-        self._counter += 1
-        record_id = f"{self._id_prefix}_{self._counter:04d}"
-
-    pick = {
-        "x": float(msg.pick_xyz.x),
-        "y": float(msg.pick_xyz.y),
-        "z": float(msg.pick_xyz.z),
-        "angle_rad": float(msg.pick_angle_rad),
-    }
-
-    record = build_record(
-        record_id=record_id,
-        timestamp=iso_from_stamp(stamp.sec, stamp.nanosec),
-        grade=msg.grade,
-        confidence=msg.confidence,
-        flags=msg.flags,
-        curvature=curvature,
-        colour=colour,
-        defects=defects,
-        pick=pick,
-        arm_status=ARM_GRADING,
-        images=self._build_images(iid, record_id, frame),
-    )
-
-    self._records[record_id] = record
-    self._broadcast({"type": "grade", "record": record})
-```
+The bridge matches grading results by instance ID, assembles a `CucumberRecord` with `build_record()`, and writes it and associated images to `RecordStore`.
 
 ### Code — derive arm status without touching the controller
 
@@ -783,39 +744,20 @@ Status logic:
 | `scan_enable=false` | `SORTING` |
 | new `GradeResult` received | `GRADING` |
 
-### Code — REST + WebSocket
+### HTTP polling
 
-```python
-@app.get("/records")
-def list_records():
-    with self._lock:
-        return list(reversed(self._records.values()))
-
-@app.get("/media/live.jpg")
-def live_frame():
-    ...
-    return Response(content=jpeg, media_type="image/jpeg")
-
-@app.websocket("/live")
-async def live(ws: WebSocket):
-    await ws.accept()
-    ...
-    await ws.send_json({"type": "arm", "status": status})
-    await ws.send_json({"type": "grade", "record": latest})
-```
+`/records` reads the newest records from SQLite. `/health` reports the current arm status and latest frame metadata. `/media/live.jpg` serves a cached JPEG and returns 503 when no recent frame is available.
 
 ### Threading model
 
 - ROS callbacks run in a `MultiThreadedExecutor`.
-- FastAPI/uvicorn run in daemon background threads.
-- WebSocket sends are scheduled with
-  `asyncio.run_coroutine_threadsafe()`.
+- FastAPI/uvicorn runs in one daemon background thread.
 - ROS callbacks only touch in-process state; they never wait on the network.
 
 ### Why it cannot break sorting
 
 - No publishers to any control topic.
-- If the laptop is absent, records are still built and buffered.
+- If the laptop is absent, records are still persisted.
 - `dashboard_bridge` is optional in the launch; the sort loop works without it.
 
 ---
@@ -903,4 +845,4 @@ No motion happens before `system_ready` is true.
 | `cucumber_analysis_node` | stability + grading + grasp fusion | `GradeResult` |
 | `demo_controller` | safety gate + FSM | arm/gripper goals, `scan_enable` |
 | `moveit_interface` | IK/joint planning + JTC | MotionPlanRequest / JointTrajectory |
-| `dashboard_bridge` | topic aggregation | REST + WebSocket records |
+| `dashboard_bridge` | topic aggregation | HTTP records |

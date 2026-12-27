@@ -1,6 +1,6 @@
 # Module 2 — How to Run (Week 1–2: camera, perception, analysis/grade)
 
-> The demo runs the full local stack. Connect the dashboard through the robot's normal IP address; no special ROS network setup is required.
+> The demo runs the full local stack. Configure the laptop dashboard's REST API base URL as `http://<robot-ip>:8000`; no special ROS network setup is required. The frontend must use HTTP polling.
 
 
 Everything here lives in `Module_2/ros2_ws`. This workspace only *consumes* the

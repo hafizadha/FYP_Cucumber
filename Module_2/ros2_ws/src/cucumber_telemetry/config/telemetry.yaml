@@ -1,20 +1,18 @@
 # cucumber_telemetry — dashboard_bridge configuration.
 #
-# The bridge turns the ROS grading topics into the REST + WebSocket contract of
+# The bridge turns the ROS grading topics into the HTTP contract of
 # the laptop dashboard (cucumber-dashboard). Override any value on the command
 # line, e.g.:
 #   ros2 run cucumber_telemetry dashboard_bridge --ros-args -p http_port:=8080
 #
 # Laptop side (dashboard Settings tab):
 #   API base URL  = http://<robot-ip>:8000
-#   WebSocket URL = ws://<robot-ip>:8765/live
 /dashboard_bridge:
   ros__parameters:
     # ── server ────────────────────────────────────────────────────────────────
     # 0.0.0.0 binds every interface for dashboard clients.
     bind_host: "0.0.0.0"
     http_port: 8000
-    ws_port: 8765
     # Empty => auto-detect the robot's primary IP for absolute image URLs.
     public_host: ""
     # Browser origins allowed by CORS (the dashboard dev server is :5173).
@@ -26,7 +24,7 @@
     jpeg_quality: 70
     # Downscale the browser preview before encoding. 0 = source width.
     preview_max_width: 640
-    # Live-frame event cadence pushed to the dashboard (Hz). 0 = every frame.
+    # Maximum camera frame rate cached for HTTP clients (Hz). 0 = every frame.
     frame_throttle_hz: 15.0
     # Drop a stale instance id from the live overlay after this long (s).
     detection_stale_s: 2.0

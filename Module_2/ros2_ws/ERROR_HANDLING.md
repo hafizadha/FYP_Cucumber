@@ -256,7 +256,6 @@ else:
 | `dashboard_bridge.py:246-249` | Repo root not found → warn, fall back to home-directory output paths. |
 | `dashboard_bridge.py:379-380` | Snapshot write failure → warn; the record is still emitted. |
 | `dashboard_bridge.py:439-445` | Threshold `PUT` save failure → error + HTTP 500. |
-| `dashboard_bridge.py:509-514` | WebSocket disconnect / any exception → swallowed; client removed. |
 | `dashboard_bridge.py:528-539` | Broadcast: a per-client send exception prunes that client. |
 | `dashboard_bridge.py:560-564,573-575` | Shutdown sets `should_exit` and joins threads; `KeyboardInterrupt` caught. |
 | `records.py:26-38` | `safe_number` coerces NaN/Inf/None → `0.0` (browser-safe JSON). |
@@ -348,7 +347,7 @@ if required_frames < 1:
 ## 11. Gaps & observations
 
 1. **No `ERROR` FSM state** — `records.ARM_ERROR` exists but is never used; on repeated `sort()`/MoveIt failures the controller logs and loop back to `SCANNING` with no back-off or retry cap.
-2. **No global fault topic** — failures live only in logs; `dashboard_bridge` exposes just `/health` (records/clients/arm status), no error aggregation.
+2. **No global fault topic** — failures live only in logs; `dashboard_bridge` exposes just `/health` (records/arm status), no error aggregation.
 3. **`system_ready` never retracts** — it latches `true` and does not publish `false` if a subsystem dies after startup.
 4. **Broad `except Exception`** (`# noqa: BLE001`) is used widely — robust but can mask bugs; several paths log only once to avoid log spam.
 5. **Controller callbacks store raw grades** in `_on_grade`; validation happens only at consumption.

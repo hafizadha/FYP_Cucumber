@@ -18,7 +18,7 @@ setup(
     zip_safe=True,
     maintainer="hafizadha",
     maintainer_email="hafizadhaazahari@gmail.com",
-    description="Dashboard telemetry bridge (REST + WebSocket) for the cucumber pipeline.",
+    description="Dashboard telemetry bridge (HTTP) for the cucumber pipeline.",
     license="MIT",
     entry_points={
         "console_scripts": [
