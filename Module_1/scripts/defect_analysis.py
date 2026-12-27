@@ -65,21 +65,24 @@ def analyze_defects(
     )[0]
     detections = sv.Detections.from_ultralytics(result)
 
-    rot_pixel_count = 0.0
-    scar_pixel_count = 0.0
+    # Union masks per class so overlapping detections are counted once.
+    rot_mask = np.zeros_like(cuke_mask)
+    scar_mask = np.zeros_like(cuke_mask)
 
     if cucumber_area > 0 and len(detections) > 0 and detections.mask is not None:
         for i in range(len(detections)):
             class_id = int(detections.class_id[i])
             defect_mask = detections.mask[i].astype(bool) & cuke_mask
-            area = float(defect_mask.sum())
             if class_id == CLASS_ROT:
-                rot_pixel_count += area
+                rot_mask |= defect_mask
             elif class_id == CLASS_SCAR:
-                scar_pixel_count += area
+                scar_mask |= defect_mask
 
-    rot_pct = (rot_pixel_count / cucumber_area * 100.0) if cucumber_area else 0.0
-    scar_pct = (scar_pixel_count / cucumber_area * 100.0) if cucumber_area else 0.0
+    # Rot takes priority over scar where the classes overlap.
+    scar_mask &= ~rot_mask
+
+    rot_pct = (float(rot_mask.sum()) / cucumber_area * 100.0) if cucumber_area else 0.0
+    scar_pct = (float(scar_mask.sum()) / cucumber_area * 100.0) if cucumber_area else 0.0
 
     out = {
         "category": _categorize(rot_pct, scar_pct, cfg),
