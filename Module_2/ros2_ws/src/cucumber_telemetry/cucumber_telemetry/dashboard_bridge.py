@@ -304,7 +304,7 @@ class DashboardBridge(Node):
         # The old relay imported IDs without advancing the local counter.
         while True:
             record_id = self._store.next_record_id(self._id_prefix)
-            if not (self._store.is_deleted(record_id) or self._store.get_record(record_id, "")):
+            if not (self._store.is_deleted(record_id) or self._store.record_exists(record_id)):
                 break
         pick = {
             "x": float(msg.pick_xyz.x),
