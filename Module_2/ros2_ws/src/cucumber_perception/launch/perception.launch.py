@@ -50,12 +50,8 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("settle_eps_area_frac", default_value="0.05"),
         DeclareLaunchArgument("settle_timeout_s", default_value="3.0"),
         DeclareLaunchArgument(
-            "save_output_images", default_value="true",
-            description="Save grade-analysis inspection images + summary.",
-        ),
-        DeclareLaunchArgument(
-            "output_dir", default_value="",
-            description="Output folder (empty => Module_2/output/grading).",
+            "publish_grade_images", default_value="true",
+            description="Publish inspection PNGs with each grade for dashboard storage.",
         ),
         DeclareLaunchArgument(
             "run_depth", default_value="true",
@@ -116,11 +112,8 @@ def generate_launch_description() -> LaunchDescription:
                 "settle_timeout_s": ParameterValue(
                     LaunchConfiguration("settle_timeout_s"), value_type=float
                 ),
-                "save_output_images": ParameterValue(
-                    LaunchConfiguration("save_output_images"), value_type=bool
-                ),
-                "output_dir": ParameterValue(
-                    LaunchConfiguration("output_dir"), value_type=str
+                "publish_grade_images": ParameterValue(
+                    LaunchConfiguration("publish_grade_images"), value_type=bool
                 ),
             },
         ],

@@ -15,40 +15,31 @@ system (FYP 2). Four tabs: **Live** (camera feed + current grade), **Records**
 - The grading models/scripts from `FYP_Cucumber` for manual upload inference
   (expected at `..` by default)
 
-## Run
+## Run with the ROS 2 demo
 
-From the repository root, enter `cucumber-dashboard/` in each terminal.
-
-Terminal 1 — backend (laptop store + inference + robot relay):
+Build the dashboard frontend once from the repository root:
 
 ```bash
-pip install -r server/requirements.txt
-ROBOT_API_BASE_URL=http://<robot-ip>:8000 \
-npm run server
+cd cucumber-dashboard
+python3 -m pip install -r server/requirements.txt
+npm ci
+npm run build
 ```
 
-Terminal 2 — frontend:
+Rebuild the ROS workspace after pulling this version because the `GradeResult`
+message now includes inspection images. Start `Module_2/ros2_ws/run_demo.sh` as
+usual and open `http://<robot-ip>:8000/` on your laptop. The demo starts the
+existing FastAPI app and serves the built frontend and API on the same port.
+Use `dashboard_http_port:=<port>` if you need a different port.
 
-```bash
-npm install
-npm run dev
-```
+The machine running ROS needs the existing dashboard database file to display
+its records. Put a copy at `cucumber-dashboard/server/data/cucumber.db` on that
+machine before starting the demo, or set `CUCUMBER_DB_PATH` to the existing file.
+Copy while the old dashboard server is stopped, or use SQLite's backup command
+to make a consistent copy. The demo reads and writes that same database.
 
-Open the printed URL (default http://localhost:5173). The frontend defaults to
-the local backend at `http://localhost:8000`.
-
-Without a robot, the backend still runs for local records and manual upload
-inference:
-
-```bash
-npm run server
-```
-
-Forground-only mock UI (no backend):
-
-```bash
-VITE_USE_MOCK=true npm run dev
-```
+For local records or upload inference without ROS, use `npm run server`. For
+frontend development with hot reload, run `npm run dev` in a separate terminal.
 
 ## Other scripts
 
@@ -65,13 +56,16 @@ The backend also serves `dist/` at `/` when it exists, so `npm run build` then
 
 `server/` is a FastAPI + SQLite service that:
 
-1. Mirrors the robot `cucumber_telemetry/dashboard_bridge` records and their images into the laptop database over HTTP. The robot must run the updated `ROS2_WS` analysis node that saves
-   ROI/mask-based outputs.
-2. Serves the same contract to the dashboard, so the browser only talks to the
-   laptop backend.
-3. Runs manual image uploads through the `FYP_Cucumber` Module 1 segmentation
-   and grading pipeline (`POST /infer`) and stores the result in the same
-   database.
+1. Serves the dashboard and exposes live ROS state for the browser to poll.
+2. Stores ROS grade records and inspection PNGs in SQLite. ROS transfers the PNGs
+   with the grade message, so there are no per-grade folders or standalone
+   robot database in the demo.
+3. Runs manual image uploads through the Module 1 segmentation and grading
+   pipeline (`POST /infer`) and stores the result in the same database.
+
+A standalone dashboard backend can optionally mirror a remote robot API with
+`ROBOT_API_BASE_URL`. Use this mode when you deliberately want a separate
+laptop database.
 
 Endpoints:
 
@@ -83,16 +77,15 @@ Endpoints:
 | GET | `/analytics?days=7` | aggregated grading analytics (`days=0` = all time) |
 | DELETE | `/records/{id}` | delete a record and its images |
 | POST | `/infer` | multipart image upload + inference |
-| GET | `/settings/thresholds` | proxied robot thresholds |
-| PUT | `/settings/thresholds` | proxied robot thresholds |
-| GET | `/media/live.jpg` | proxied live camera frame |
+| GET | `/settings/thresholds` | robot thresholds |
+| PUT | `/settings/thresholds` | robot thresholds |
+| GET | `/media/live.jpg` | live camera frame |
 | GET | `/media/records/{id}/{kind}` | image BLOB from SQLite |
 
 ## Database
 
 Default path: `server/data/cucumber.db` (`CUCUMBER_DB_PATH` to override).
-The schema is intentionally identical to the robot side
-(`cucumber_telemetry/storage.py`):
+The existing SQLite schema is used in both demo and standalone modes:
 
 - `records` — one row per graded cucumber (`id`, `timestamp`, `grade`,
   `confidence`, `flags`, curvature/colour/defect fields, optional pick pose,
@@ -118,7 +111,7 @@ All four are derived from the segmentation ROI produced by
 - `defects` — defect segmentation over the ROI, alpha-masked; only stored when
   a defect is detected.
 
-Telemetry records without a valid BGRA `roi` are not imported. For an existing
+The optional remote mirror imports only telemetry records with a valid BGRA `roi`. For an existing
 database, regenerate/clean the images with:
 
 ```bash

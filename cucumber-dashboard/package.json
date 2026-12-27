@@ -9,7 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "server": "python3 -m server",
-    "server:dev": "uvicorn server.app:app --reload --port 8000"
+    "server:dev": "uvicorn server.app:create_app --factory --reload --port 8000"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

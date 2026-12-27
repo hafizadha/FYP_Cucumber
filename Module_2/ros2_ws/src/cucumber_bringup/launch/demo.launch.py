@@ -107,14 +107,14 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument(
             "with_dashboard", default_value="true",
             description=(
-                "Run dashboard_bridge (HTTP :8000) for the laptop "
-                "dashboard. Also enables the annotated YOLO preview."
+                "Serve the dashboard and API on HTTP port 8000. "
+                "Also enables the annotated YOLO preview."
             ),
         ),
         DeclareLaunchArgument("dashboard_http_port", default_value="8000"),
         DeclareLaunchArgument(
             "dashboard_public_host", default_value="",
-            description="Robot IP used in image URLs (empty => auto-detect).",
+            description="Robot IP used in image URLs (empty => use the browser request host).",
         ),
         DeclareLaunchArgument(
             "publish_vis", default_value=LaunchConfiguration("with_dashboard"),
@@ -154,6 +154,7 @@ def generate_launch_description() -> LaunchDescription:
             "process_rate_hz": LaunchConfiguration("process_rate_hz"),
             "run_depth": LaunchConfiguration("run_depth"),
             "publish_vis": LaunchConfiguration("publish_vis"),
+            "publish_grade_images": LaunchConfiguration("with_dashboard"),
             "vis_rate_hz": "0.0",
         }.items(),
     )

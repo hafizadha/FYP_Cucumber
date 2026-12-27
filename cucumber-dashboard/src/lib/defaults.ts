@@ -29,6 +29,6 @@ export const DEFAULT_THRESHOLDS: ThresholdSettings = {
 }
 
 export const DEFAULT_CONNECTION: ConnectionSettings = {
-  apiBaseUrl: 'http://localhost:8000',
+  apiBaseUrl: import.meta.env.DEV ? 'http://localhost:8000' : window.location.origin,
   liveRefreshMs: 1000,
 }

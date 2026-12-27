@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import uvicorn
 
-from .app import app
+from .app import create_app
 from .config import load_settings
 
 
 def main() -> None:
     settings = load_settings()
-    uvicorn.run(app, host=settings.host, port=settings.port)
+    uvicorn.run(create_app(settings), host=settings.host, port=settings.port, ws="none")
 
 
 if __name__ == "__main__":

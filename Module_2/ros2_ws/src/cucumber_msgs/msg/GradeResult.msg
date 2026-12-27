@@ -18,3 +18,9 @@ float32 confidence
 
 # low_confidence | incomplete_analysis
 string[] flags
+
+# PNG inspection images for the corresponding grade, empty when unavailable.
+uint8[] roi_png
+uint8[] color_overlay_png
+uint8[] curvature_overlay_png
+uint8[] defects_png

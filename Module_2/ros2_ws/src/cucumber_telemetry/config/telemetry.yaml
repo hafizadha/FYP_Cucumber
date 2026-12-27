@@ -13,7 +13,7 @@
     # 0.0.0.0 binds every interface for dashboard clients.
     bind_host: "0.0.0.0"
     http_port: 8000
-    # Empty => auto-detect the robot's primary IP for absolute image URLs.
+    # Empty => use the address requested by the browser.
     public_host: ""
     # Browser origins allowed by CORS (the dashboard dev server is :5173).
     cors_origins: ["*"]
@@ -40,11 +40,8 @@
     scan_enable_topic: /cucumber/scan_enable
 
     # ── storage ───────────────────────────────────────────────────────────────
-    # Module 1 analysis images are read from here once and stored as DB BLOBs.
-    # Empty => <repo>/Module_2/output/grading (same as cucumber_analysis_node).
-    analysis_output_dir: ""
-    # SQLite database for records + image BLOBs.
-    # Empty => <repo>/Module_2/output/cucumber.db.
+    # SQLite database for grade records and PNGs received from ROS.
+    # Empty => dashboard's CUCUMBER_DB_PATH or cucumber-dashboard/server/data/cucumber.db.
     database_path: ""
     # Empty => <repo>/Module_1/config.yaml (settings GET/PUT source of truth).
     config_path: ""

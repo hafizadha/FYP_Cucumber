@@ -104,21 +104,17 @@ ros2 pkg prefix cucumber_telemetry
 ros2 pkg executables cucumber_telemetry     # -> dashboard_bridge
 ```
 
-### Start telemetry
+### Start the demo and dashboard
 
-With the driver workspaces sourced, launch from the robot workspace:
+Build the frontend on the robot and install the Python dashboard dependencies
+using the [dashboard startup instructions](../README.md). Then launch the demo
+from the ROS workspace:
 
 ```bash
-ros2 launch cucumber_bringup demo.launch.py with_arm:=false with_sort:=false with_dashboard:=true dashboard_public_host:=192.168.50.10
+./run_demo.sh with_arm:=false with_sort:=false
 ```
 
-For a bridge-only check, run `ros2 run cucumber_telemetry dashboard_bridge --ros-args -p public_host:=192.168.50.10`.
-From the laptop, check `curl -fsS http://192.168.50.10:8000/health`.
-A fresh annotated image on `/cucumber/vis_frame` should produce a versioned JPEG URL in the response.
-
-## Laptop dashboard
-
-Follow the [dashboard startup instructions](../README.md) with `ROBOT_API_BASE_URL=http://192.168.50.10:8000`.
-Leave the browser API base at `http://localhost:8000` to use the laptop SQLite history and upload inference.
-For direct robot access, enter `http://192.168.50.10:8000` in Backend Connection and reload.
-The Live tab polls health at the configured refresh interval. Records and images are mirrored independently by the laptop service.
+On the laptop, open `http://192.168.50.10:8000/`. FastAPI serves the dashboard
+and API at that address. The laptop only needs a browser. To check connectivity,
+request `http://192.168.50.10:8000/health`. A fresh annotated image on
+`/cucumber/vis_frame` produces a versioned JPEG URL in the response.

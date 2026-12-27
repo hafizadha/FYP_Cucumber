@@ -23,6 +23,7 @@
 set -e
 
 WS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export FYP_ROOT="${FYP_ROOT:-$(cd "${WS_DIR}/../.." && pwd)}"
 # cocoabot_ws: laptop default, then robot default (override with COCOABOT_WS=...).
 if [[ -z "${COCOABOT_WS:-}" ]]; then
   for candidate in \

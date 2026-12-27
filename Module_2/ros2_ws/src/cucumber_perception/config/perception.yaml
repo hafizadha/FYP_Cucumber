@@ -81,12 +81,8 @@
     # Timer rate for detection-loss / re-arm bookkeeping.
     timer_rate_hz: 10.0
 
-    # Save grade-analysis inspection images (ROI, curvature storyboard, colour
-    # zones, defect overlay) + summary.txt, one folder per graded cucumber.
-    # Off by default (matplotlib figure + PNG writes are heavy on the Orin).
-    save_output_images: false
-    # Empty => <repo>/Module_2/output/grading (falls back to ~/cucumber_grading_output).
-    output_dir: ""
+    # Publish inspection images for the dashboard database.
+    publish_grade_images: true
 
 # Week 3 — depth back-projection of the single detection to a 3D camera point.
 # Requires depth_registration:=true on the camera so depth is aligned to colour.

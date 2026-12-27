@@ -8,18 +8,17 @@ ROS callbacks never wait for browser requests.
 """
 from __future__ import annotations
 
-import mimetypes
-import socket
+import os
+import sys
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import cv2
 import numpy as np
 import rclpy
 import uvicorn
-from fastapi import FastAPI, Response
-from fastapi.middleware.cors import CORSMiddleware
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
@@ -35,7 +34,6 @@ from cucumber_msgs.msg import (
     GradeResult,
 )
 
-from cucumber_telemetry.analytics import compute_analytics
 from cucumber_telemetry.records import (
     ARM_GRADING,
     ARM_IDLE,
@@ -43,7 +41,6 @@ from cucumber_telemetry.records import (
     build_record,
     iso_from_stamp,
 )
-from cucumber_telemetry.storage import RecordStore
 from cucumber_telemetry.thresholds import load_thresholds, save_thresholds
 
 
@@ -66,21 +63,13 @@ def _select_live_frame_topic(configured: str) -> str:
 
 
 def _find_repo_root() -> Path | None:
+    configured = os.environ.get("FYP_ROOT")
+    if configured:
+        return Path(configured).expanduser().resolve()
     for parent in Path(__file__).resolve().parents:
-        if (parent / "Module_1" / "scripts" / "config.py").is_file():
+        if (parent / "cucumber-dashboard" / "server" / "app.py").is_file():
             return parent
     return None
-
-
-def _detect_public_ip() -> str:
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        sock.connect(("8.8.8.8", 80))
-        return sock.getsockname()[0]
-    except OSError:
-        return ""
-    finally:
-        sock.close()
 
 
 def _imgmsg_to_bgr(msg: Image) -> np.ndarray | None:
@@ -114,7 +103,7 @@ class DashboardBridge(Node):
         # Server
         self.declare_parameter("bind_host", "0.0.0.0")
         self.declare_parameter("http_port", 8000)
-        # Empty => auto-detect the robot's primary IP for absolute image URLs.
+        # Empty => use the address the browser connected to.
         self.declare_parameter("public_host", "")
         self.declare_parameter("cors_origins", ["*"])
         self.declare_parameter("history_max", 200)
@@ -133,9 +122,7 @@ class DashboardBridge(Node):
         self.declare_parameter("scan_enable_topic", "/cucumber/scan_enable")
 
         # Storage
-        # Empty => resolve under the repository (Module_2/output/...).
-        self.declare_parameter("analysis_output_dir", "")
-        # Empty => <repo>/Module_2/output/cucumber.db.
+        # Empty => use the existing dashboard database path.
         self.declare_parameter("database_path", "")
         self.declare_parameter("config_path", "")
         self.declare_parameter("record_id_prefix", "cuke")
@@ -163,34 +150,31 @@ class DashboardBridge(Node):
             )
 
         repo = _find_repo_root()
+        if repo is None:
+            raise RuntimeError("Dashboard source not found. Set FYP_ROOT to the repository root.")
+        dashboard_dir = repo / "cucumber-dashboard"
+        sys.path.insert(0, str(dashboard_dir))
+        from server.app import create_app
+        from server.config import load_settings
+        from server.db import RecordStore
+
         public_host = str(self.get_parameter("public_host").value).strip()
-        self._public_host = public_host or _detect_public_ip() or "localhost"
-
+        public_base = f"http://{public_host}:{self._http_port}" if public_host else ""
         config_path = str(self.get_parameter("config_path").value).strip()
-        if config_path:
-            self._config_path = Path(config_path).expanduser()
-        elif repo is not None:
-            self._config_path = repo / "Module_1" / "config.yaml"
-        else:
-            self._config_path = Path.cwd() / "Module_1" / "config.yaml"
-
-        out_dir = str(self.get_parameter("analysis_output_dir").value).strip()
-        self._analysis_dir = (
-            Path(out_dir).expanduser()
-            if out_dir
-            else (repo / "Module_2" / "output" / "grading" if repo else Path.home() / "cucumber_grading_output")
+        self._config_path = (
+            Path(config_path).expanduser() if config_path else repo / "Module_1" / "config.yaml"
         )
         db_path = str(self.get_parameter("database_path").value).strip()
-        self._db_path = (
-            Path(db_path).expanduser()
-            if db_path
-            else (
-                repo / "Module_2" / "output" / "cucumber.db"
-                if repo
-                else Path.home() / "cucumber_dashboard.db"
-            )
+        settings = load_settings()
+        settings = replace(
+            settings,
+            db_path=Path(db_path).expanduser() if db_path else settings.db_path,
+            public_base_url=public_base,
+            robot_api_base_url="",
+            history_max=self._history_max,
+            fyp_root=repo,
         )
-        self._store = RecordStore(self._db_path)
+        self._store = RecordStore(settings.db_path)
 
         # State
         self._lock = threading.Lock()
@@ -246,16 +230,15 @@ class DashboardBridge(Node):
 
         self.create_timer(1.0, self._tick)
 
-        self._app = self._create_app()
+        self._app = create_app(settings, store=self._store, telemetry=self, cors_origins=self._cors)
         self._start_server()
         self.get_logger().info(
-            f"dashboard_bridge up: REST http://{self._bind_host}:{self._http_port} "
-            f"| public http://{self._public_host}:{self._http_port} "
-            f"| live feed {self._live_frame_topic}"
+            f"Dashboard HTTP server listening on {self._bind_host}:{self._http_port} "
+            f"| SQLite {settings.db_path} | live feed {self._live_frame_topic}"
         )
-        if repo is None:
+        if not (dashboard_dir / "dist" / "index.html").is_file():
             self.get_logger().warn(
-                "repository root not found; using home-directory output paths."
+                "Dashboard web assets missing. Run npm ci && npm run build in cucumber-dashboard, then restart."
             )
 
     # ROS callbacks
@@ -318,14 +301,27 @@ class DashboardBridge(Node):
             colour = self._colour.get(instance_id)
             defects = self._defect.get(instance_id)
 
-        record_id = self._store.next_record_id(self._id_prefix)
+        # The old relay imported IDs without advancing the local counter.
+        while True:
+            record_id = self._store.next_record_id(self._id_prefix)
+            if not (self._store.is_deleted(record_id) or self._store.get_record(record_id, "")):
+                break
         pick = {
             "x": float(msg.pick_xyz.x),
             "y": float(msg.pick_xyz.y),
             "z": float(msg.pick_xyz.z),
             "angle_rad": float(msg.pick_angle_rad),
         }
-        images, image_blobs = self._collect_images(instance_id, record_id)
+        image_blobs = {
+            kind: (bytes(data), "image/png")
+            for kind, data in (
+                ("roi", msg.roi_png),
+                ("colorOverlay", msg.color_overlay_png),
+                ("curvatureOverlay", msg.curvature_overlay_png),
+                ("defects", msg.defects_png),
+            )
+            if data
+        }
         record = build_record(
             record_id=record_id,
             timestamp=iso_from_stamp(stamp.sec, stamp.nanosec),
@@ -337,7 +333,7 @@ class DashboardBridge(Node):
             defects=defects,
             pick=pick,
             arm_status=ARM_GRADING,
-            images=images,
+            images={},
         )
         self._store.add_record(record, image_blobs)
 
@@ -363,47 +359,13 @@ class DashboardBridge(Node):
 
     # Helpers
 
-    def _public_base(self) -> str:
-        return f"http://{self._public_host}:{self._http_port}"
-
-    def _live_url(self, seq: int) -> str:
-        return f"{self._public_base()}/media/live.jpg?v={seq}"
-
-    def _collect_images(
-        self, iid: str, record_id: str
-    ) -> tuple[dict[str, str], dict[str, tuple[bytes, str]]]:
-        blobs: dict[str, tuple[bytes, str]] = {}
-
-        # Module 1 analysis PNGs written by cucumber_analysis_node.
-        inst_dir = self._analysis_dir / iid
-        for key, fname in (
-            ("roi", "roi.png"),
-            ("colorOverlay", "colour_zones.png"),
-            ("curvatureOverlay", "curvature.png"),
-            ("defects", "defects.png"),
-        ):
-            path = inst_dir / fname
-            if not path.is_file():
-                continue
-            try:
-                mime_type = mimetypes.guess_type(fname)[0] or "image/png"
-                blobs[key] = (path.read_bytes(), mime_type)
-            except OSError as exc:
-                self.get_logger().warn(f"image read failed for {path}: {exc}")
-
-        base = self._public_base()
-        images = {
-            kind: f"{base}/media/records/{record_id}/{kind}" for kind in blobs
-        }
-        return images, blobs
-
     def _set_arm(self, status: str) -> None:
         with self._lock:
             self._arm_status = status
 
     # FastAPI app
 
-    def _get_live_jpeg(self) -> bytes | None:
+    def live_jpeg(self) -> bytes | None:
         # Concurrent viewers share an encode. Take the snapshot after acquiring
         # the encoder lock so queued requests pick up the newest available frame.
         with self._live_jpeg_lock:
@@ -430,96 +392,27 @@ class DashboardBridge(Node):
             self._live_jpeg_seq = seq
             return self._live_jpeg
 
-    def _create_app(self) -> FastAPI:
-        app = FastAPI(title="cucumber dashboard bridge")
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=self._cors,
-            allow_methods=["*"],
-            allow_headers=["*"],
-        )
-
-        @app.get("/health")
-        def health() -> dict:
-            with self._lock:
-                latest_grade_id = self._latest_grade_id
-                arm_status = self._arm_status
-                fresh = (
-                    self._live_frame is not None
-                    and time.monotonic() - self._live_frame_at <= LIVE_FRAME_MAX_AGE_S
-                )
-                frame = {
-                    "url": self._live_url(self._live_frame_seq),
-                    "instanceIds": list(self._instance_ids),
-                } if fresh else None
+    def live_state(self, media_base: str) -> dict:
+        with self._lock:
+            fresh = (
+                self._live_frame is not None
+                and time.monotonic() - self._live_frame_at <= LIVE_FRAME_MAX_AGE_S
+            )
+            frame = {
+                "url": f"{media_base}/media/live.jpg?v={self._live_frame_seq}",
+                "instanceIds": list(self._instance_ids),
+            } if fresh else None
             return {
-                "ok": True,
-                "records": self._store.count(),
-                "armStatus": arm_status,
-                "latestGradeId": latest_grade_id,
+                "armStatus": self._arm_status,
+                "latestGradeId": self._latest_grade_id,
                 "frame": frame,
             }
 
-        @app.get("/records")
-        def list_records() -> list:
-            return self._store.list_records(self._history_max, self._public_base())
+    def get_thresholds(self) -> dict:
+        return load_thresholds(self._config_path)
 
-        @app.get("/records/{record_id}")
-        def get_record(record_id: str):
-            rec = self._store.get_record(record_id, self._public_base())
-            if rec is None:
-                return Response(status_code=404)
-            return rec
-
-        @app.delete("/records/{record_id}")
-        def delete_record(record_id: str) -> dict:
-            if not self._store.delete_record(record_id):
-                return Response(status_code=404)
-            self.get_logger().info(f"record deleted: {record_id}")
-            return {"ok": True, "id": record_id}
-
-        @app.get("/analytics")
-        def analytics(days: int = 7) -> dict:
-            return compute_analytics(self._store, days)
-
-        @app.get("/settings/thresholds")
-        def get_thresholds() -> dict:
-            return load_thresholds(self._config_path)
-
-        @app.put("/settings/thresholds")
-        async def put_thresholds(payload: dict) -> dict:
-            try:
-                save_thresholds(self._config_path, payload)
-            except Exception as exc:  # noqa: BLE001
-                self.get_logger().error(f"threshold save failed: {exc}")
-                return Response(status_code=500)
-            self.get_logger().info(f"thresholds saved to {self._config_path}")
-            return {"ok": True}
-
-        @app.get("/media/live.jpg")
-        def live_frame() -> Response:
-            jpeg = self._get_live_jpeg()
-            if jpeg is None:
-                return Response(status_code=503)
-            return Response(
-                content=jpeg,
-                media_type="image/jpeg",
-                headers={"Cache-Control": "no-store"},
-            )
-
-        @app.get("/media/records/{record_id}/{kind}")
-        def record_image(record_id: str, kind: str) -> Response:
-            image = self._store.get_image(record_id, kind)
-            if image is None:
-                return Response(status_code=404)
-            data, mime_type = image
-            return Response(
-                content=data,
-                media_type=mime_type,
-                headers={"Cache-Control": "public, max-age=31536000, immutable"},
-            )
-
-        return app
+    def set_thresholds(self, payload: dict) -> None:
+        save_thresholds(self._config_path, payload)
 
     # Lifecycle
 

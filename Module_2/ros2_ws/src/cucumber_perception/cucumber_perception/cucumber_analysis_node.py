@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 import threading
 import time
-from pathlib import Path
+from io import BytesIO
 
 import cv2
 import numpy as np
@@ -26,7 +26,7 @@ from cucumber_msgs.msg import (
     GradeResult,
 )
 
-from cucumber_perception.module1 import ensure_module1_on_path, repo_root
+from cucumber_perception.module1 import ensure_module1_on_path
 from cucumber_perception.stability import StabilityGate
 
 
@@ -62,20 +62,7 @@ class CucumberAnalysisNode(Node):
         if timer_rate <= 0.0:
             timer_rate = 10.0
 
-        # Inspection output (grade-analysis images for review)
-        self._save_images = bool(declare("save_output_images", True).value)
-        out_dir = str(declare("output_dir", "").value).strip()
-        if out_dir:
-            self._output_dir = Path(out_dir).expanduser()
-        else:
-            root = repo_root()
-            self._output_dir = (
-                root / "Module_2" / "output" / "grading"
-                if root is not None
-                else Path.home() / "cucumber_grading_output"
-            )
-        if self._save_images:
-            self._output_dir.mkdir(parents=True, exist_ok=True)
+        self._publish_images = bool(declare("publish_grade_images", True).value)
 
         self.gate = StabilityGate(
             required_frames=settle_frames,
@@ -161,10 +148,6 @@ class CucumberAnalysisNode(Node):
                 self._detections_topic,
             )
         )
-        if self._save_images:
-            self.get_logger().info(
-                f"Saving grade-analysis images to: {self._output_dir}"
-            )
 
         # Warm up off the executor thread to avoid stalling the first grade.
         if self._warm_up_enabled:
@@ -394,13 +377,13 @@ class CucumberAnalysisNode(Node):
             except ValueError as exc:
                 self.get_logger().warn(f"Colour analysis rejected: {exc}")
 
-        # Request the defect render only when saving inspection images.
+        # Request the defect render only when publishing inspection images.
         defect_vis = None
         defect_model = self._ensure_defect_model()
         if defect_model is not None:
             defects = self._analyze_defects(
                 roi_masked_bgr, crop_mask, defect_model,
-                include_vis=self._save_images,
+                include_vis=self._publish_images,
             )
             defect_category = defects["category"]
             rot_pct = float(defects["rot_pct"])
@@ -412,112 +395,60 @@ class CucumberAnalysisNode(Node):
 
         grade, flags = self._assign_grade(curvature_category, color_grade, defect_category, conf)
 
-        # Save images before publishing the grade to prevent dashboard races.
-        self._save_outputs(
-            instance_id=msg.instance_id,
-            roi_bgra=roi_bgra,
-            roi_masked_bgr=roi_masked_bgr,
-            crop_mask=crop_mask,
-            curv_metrics=curvature_metrics,
-            defect_vis=defect_vis,
-            grade=grade,
-            conf=conf,
-            flags=flags,
-            curv_cat=curvature_category,
-            curv_ratio=curvature_ratio,
-            spine_len=spine_length,
-            color_grade=color_grade,
-            green_pct=green_pct,
-            yellow_pct=yellow_pct,
-            glare_pct=glare_pct,
-            defects_cat=defect_category,
-            rot_pct=rot_pct,
-            scar_pct=scar_pct,
-        )
+        images = self._encode_images(roi_bgra, roi_masked_bgr, crop_mask,
+                                     curvature_metrics, defect_vis)
 
         self._publish_curvature(header, msg.instance_id, curvature_ratio, spine_length, curvature_category)
         self._publish_colour(header, msg.instance_id, yellow_pct, green_pct, glare_pct, color_grade)
         self._publish_defect(header, msg.instance_id, rot_pct, scar_pct, defect_category)
-        self._publish_grade(header, msg.instance_id, grade, conf, flags)
+        self._publish_grade(header, msg.instance_id, grade, conf, flags, images)
 
         self.get_logger().info(
             "Grade %s (conf %.2f) — curvature=%s colour=%s defects=%s flags=[%s]"
             % (grade, conf, curvature_category, color_grade, defect_category, ", ".join(flags))
         )
 
-    # Inspection output
+    def _encode_images(self, roi_bgra, masked_bgr, mask, curvature, defect_vis):
+        if not self._publish_images:
+            return {}
 
-    def _save_outputs(self, **fields) -> None:
-        """Write the grade-analysis images + summary for one graded cucumber.
+        images = {}
+        alpha = mask.astype(np.uint8) * 255
 
-        Never raises: any failure is logged and grading continues. Layout::
+        def encode(field, image):
+            ok, data = cv2.imencode(".png", image)
+            if ok:
+                images[field] = data.tobytes()
 
-            <output_dir>/<instance_id>/
-                roi.png  curvature.png  colour_zones.png  defects.png  summary.txt
-        """
-        if not self._save_images:
-            return
+        def encode_overlay(field, image):
+            overlay = cv2.cvtColor(image, cv2.COLOR_BGR2BGRA)
+            overlay[:, :, 3] = alpha
+            encode(field, overlay)
+
         try:
-            instance_id = str(fields["instance_id"])
-            out_dir = self._output_dir / instance_id
-            out_dir.mkdir(parents=True, exist_ok=True)
-
-            roi_bgra = fields["roi_bgra"]
-            roi_masked_bgr = fields["roi_masked_bgr"]
-            crop_mask = fields["crop_mask"]
-            alpha = crop_mask.astype(np.uint8) * 255
-            cv2.imwrite(str(out_dir / "roi.png"), roi_bgra)
-
-            curv_metrics = fields["curv_metrics"]
-            if curv_metrics is not None and self._plot_curvature_summary is not None:
-                try:
-                    import matplotlib.pyplot as plt
-
-                    fig = self._plot_curvature_summary(curv_metrics, original=roi_masked_bgr)
-                    fig.savefig(str(out_dir / "curvature.png"), dpi=150, bbox_inches="tight")
-                    plt.close(fig)
-                except Exception as exc:  # noqa: BLE001
-                    self.get_logger().warn(
-                        f"Curvature summary save failed: {exc}"
-                    )
-
+            encode("roi_png", roi_bgra)
             if self._color_overlay is not None:
-                try:
-                    overlay = self._color_overlay(np.ascontiguousarray(roi_bgra))
-                    overlay_bgra = cv2.cvtColor(overlay, cv2.COLOR_BGR2BGRA)
-                    overlay_bgra[:, :, 3] = alpha
-                    cv2.imwrite(str(out_dir / "colour_zones.png"), overlay_bgra)
-                except Exception as exc:  # noqa: BLE001
-                    self.get_logger().warn(f"Colour overlay save failed: {exc}")
-
-            defect_vis = fields["defect_vis"]
+                encode_overlay("color_overlay_png", self._color_overlay(roi_bgra))
             if defect_vis is not None:
-                defect_bgra = cv2.cvtColor(np.asarray(defect_vis), cv2.COLOR_BGR2BGRA)
-                defect_bgra[:, :, 3] = alpha
-                cv2.imwrite(str(out_dir / "defects.png"), defect_bgra)
+                encode_overlay("defects_png", np.asarray(defect_vis))
+        except Exception as exc:
+            self.get_logger().warn(f"Could not encode inspection image: {exc}")
 
-            lines = [
-                f"instance_id: {instance_id}",
-                f"grade: {fields['grade']}",
-                f"confidence: {float(fields['conf']):.4f}",
-                f"flags: {', '.join(fields['flags']) or '-'}",
-                "",
-                f"curvature_category: {fields['curv_cat']}",
-                f"curvature_ratio: {fields['curv_ratio']}",
-                f"spine_length_px: {fields['spine_len']}",
-                f"colour_grade: {fields['color_grade']}",
-                f"green_pct: {fields['green_pct']}",
-                f"yellow_pct: {fields['yellow_pct']}",
-                f"glare_pct: {fields['glare_pct']}",
-                f"defects_category: {fields['defects_cat']}",
-                f"rot_pct: {fields['rot_pct']}",
-                f"scar_pct: {fields['scar_pct']}",
-            ]
-            (out_dir / "summary.txt").write_text("\n".join(lines) + "\n")
+        if curvature is not None and self._plot_curvature_summary is not None:
+            try:
+                import matplotlib.pyplot as plt
 
-            self.get_logger().info(f"Saved grade-analysis output: {out_dir}")
-        except Exception as exc:  # noqa: BLE001
-            self.get_logger().warn(f"Failed to save grade-analysis output: {exc}")
+                fig = self._plot_curvature_summary(curvature, original=masked_bgr)
+                try:
+                    buffer = BytesIO()
+                    fig.savefig(buffer, format="png", dpi=150, bbox_inches="tight")
+                    images["curvature_overlay_png"] = buffer.getvalue()
+                finally:
+                    plt.close(fig)
+            except Exception as exc:
+                self.get_logger().warn(f"Could not encode curvature summary: {exc}")
+
+        return images
 
     # Publishing
 
@@ -539,10 +470,10 @@ class CucumberAnalysisNode(Node):
             rot_pct=float(rot), scar_pct=float(scar), category=category,
         ))
 
-    def _publish_grade(self, header, instance_id, grade, conf, flags):
+    def _publish_grade(self, header, instance_id, grade, conf, flags, images):
         out = GradeResult(
             header=header, instance_id=instance_id, grade=grade,
-            confidence=float(conf), flags=list(flags),
+            confidence=float(conf), flags=list(flags), **images,
         )
 
         # Grasp target from the depth node's base-frame point.
