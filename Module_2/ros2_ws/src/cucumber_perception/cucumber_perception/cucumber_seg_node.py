@@ -52,7 +52,7 @@ class CucumberSegNode(Node):
         # Optional GPU saving: pause inference for this long after a grade is
         # published (arm is sorting). 0.0 = never pause (default, no timing change).
         self.declare_parameter("pause_after_grade_s", 0.0)
-        # Scan latch: sort_controller publishes false on this topic while
+        # Scan latch: demo_controller publishes false on this topic while
         # SORTING so YOLO idles (no detections while the arm moves).
         self.declare_parameter("scan_enable_topic", "/cucumber/scan_enable")
         self.declare_parameter("scan_enabled", True)
@@ -127,7 +127,7 @@ class CucumberSegNode(Node):
                 GradeResult, "/cucumber/grade_result", self._on_grade, 10
             )
 
-        # Scan latch: sort_controller publishes false during SORTING.
+        # Scan latch: demo_controller publishes false during SORTING.
         self.create_subscription(
             Bool, self._scan_enable_topic, self._on_scan_enable, 10
         )

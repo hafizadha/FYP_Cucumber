@@ -30,7 +30,7 @@ Design notes:
   transactions and schedule WebSocket sends; uvicorn runs on background threads.
 * If the laptop is absent the bridge just buffers/churns; grading is unaffected.
 * ``armStatus`` is derived by observation (``/cucumber/scan_enable`` + grade
-  timing), so no change to ``sort_controller`` is needed.
+  timing), so no change to ``demo_controller`` is needed.
 """
 from __future__ import annotations
 

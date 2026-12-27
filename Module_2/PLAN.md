@@ -7,7 +7,7 @@ Agent reference / working checklist. 7-week plan, 3–4 working days per week.
 > MoveIt **IK** is used only to reach the **cucumber grasp** (from the computed 3D
 > pose); every other arm move (`scanning`, `rest`, `sort_to_bin_<grade>`) is a
 > **hardcoded joint pose**, so **no MoveIt planning scene** is needed. A **state
-> machine** (owned by `sort_controller`) gates the flow, with a **temporal-settle
+> machine** (owned by `demo_controller`) gates the flow, with a **temporal-settle
 > stability filter** before any ROI crop.
 
 ---
@@ -65,7 +65,7 @@ camera driver (orbbec_camera gemini.launch.xml / usb_cam fallback)
 └──────────────────────────────┬─────────────────────────────────┘
                                │ GradeResult
                                ▼
-┌─ sort_controller (owns the loop FSM) ───────────────────────────┐
+┌─ demo_controller (owns the loop FSM) ───────────────────────────┐
 │  INIT     → move arm to the SCANNING pose (same as arm_home)    │
 │  SCANNING → enable perception; wait for GradeResult             │
 │  SORTING  → disable perception (latch) → grasp via MoveIt IK:   │
@@ -96,10 +96,10 @@ resets the counter. This prevents bad masks from partial / entering cucumbers.
   `pick_xyz`). Dropping uses the hardcoded `sort_to_bin_<grade>` joint pose, then
   the arm returns to `scanning` (hardcoded) — no planning scene, no Cartesian bin
   target.
-- **Scan latch** — `sort_controller` disables perception during SORTING so the
+- **Scan latch** — `demo_controller` disables perception during SORTING so the
   arm's own motion / the same cucumber isn't re-detected immediately.
 - **Scan pose** = the hardcoded arm pose that points the camera at the tray
-  (`scanning`: `0, 62, -69, -65, 0`°), used by both `arm_home` and `sort_controller`.
+  (`scanning`: `0, 62, -69, -65, 0`°), used by both `arm_home` and `demo_controller`.
 
 ---
 
@@ -126,7 +126,7 @@ resets the counter. This prevents bad masks from partial / entering cucumbers.
   - `cocoabot_moveit_config/config/kinematics.yaml` — KDL IK solver.
 - **How to run:** `Module_2/README.md` (real joints in §3b).
 - **Real joints:** cocoabot's `robot_arm_controller` mirrors `/joint_states` onto
-  the bus servos via `ros_robot_controller`; enable with `run_module1.sh hardware:=true`.
+  the bus servos via `ros_robot_controller`; enable with `run_demo.sh hardware:=true`.
 - **Depth node:** `cucumber_depth_node` publishes camera-frame `Depth3DResult` on
   `/cucumber/depth_result`; needs `depth_registration:=true` (camera default).
 - **No accuracy drift on the Orin:** `analyze_mask()` / `grade_cucumber()` /
@@ -192,7 +192,7 @@ on shutdown; real-joint bringup added (cocoabot `robot_arm_controller` +
 
 ---
 
-## Week 3 (3–4 days) — Grasp computation + IK interface + sort_controller
+## Week 3 (3–4 days) — Grasp computation + IK interface + demo_controller
 
 - [x] Grasp computation in perception: mask centroid + median-pooled depth → camera_optical 3D → `base_link` via TF; tilt from spine orientation.
       `cucumber_depth_node` now TF-transforms the point into `base_link` and the
@@ -202,7 +202,7 @@ on shutdown; real-joint bringup added (cocoabot `robot_arm_controller` +
       `no_grasp` flag when no fresh depth. Details: `WEEK_3_LOG.md` §3.
 - [x] `moveit_interface.py` with `plan_to_pose(PoseStamped)` (pose constraint, IK)
       and `arm_to()` (hardcoded `ARM_POSES`).
-- [x] `sort_controller` FSM node: INIT (move arm to `scanning`) → SCANNING (enable
+- [x] `demo_controller` FSM node: INIT (move arm to `scanning`) → SCANNING (enable
       perception) → SORTING (disable perception, execute grasp + drop) → back to SCANNING.
 - [x] Grasp via IK: `pre-grasp (pick_xyz + approach)` → `grasp` → `lift`; drop via
       hardcoded `sort_to_bin_<grade>` joint pose.
@@ -227,8 +227,8 @@ correct bin via hardcoded `sort_to_bin_<grade>` (no Gazebo).
 > cucumber, so the vision→sort loop cannot run there. The freed time goes to
 > hand-eye calibration (the highest-accuracy-risk item).
 
-- [x] `module1_only.launch.py` — single entry for camera + perception + arm + sort.
-- [x] Camera driver + perception + `sort_controller` all up together.
+- [x] `demo.launch.py` — single entry for camera + perception + arm + sort.
+- [x] Camera driver + perception + `demo_controller` all up together.
 - [x] Full loop: place cucumber → stabilize → grade → IK grasp → drop to bin → return scanning.
 - [ ] Multi-cycle (sort → return scanning → next cucumber), scan-enable latch verified.
 - [ ] Start hand-eye calibration (target selection + first captures; finish in Week 5).

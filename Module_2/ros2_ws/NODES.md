@@ -5,7 +5,7 @@
 > - `cucumber_seg_node`
 > - `cucumber_depth_node`
 > - `cucumber_analysis_node`
-> - `sort_controller`
+> - `demo_controller`
 > - `moveit_interface` (helper library, not a standalone node)
 > - `dashboard_bridge`
 >
@@ -35,7 +35,7 @@
                                    │ /cucumber/grade_result
                                    ▼
                          ┌──────────────────── CONTROL ──────────────────────┐
-                         │  sort_controller                                  │
+                         │  demo_controller                                  │
                          │    safety gate → FSM → grasp/lift/bin             │
                          │         │                                         │
                          │         ▼                                         │
@@ -55,7 +55,7 @@
  /cucumber/scan_enable ────────────┘
 ```
 
-**Critical path:** camera → seg → depth → analysis → `sort_controller` →
+**Critical path:** camera → seg → depth → analysis → `demo_controller` →
 MoveIt. `dashboard_bridge` is a passive observer and is **not** required for
 sorting.
 
@@ -70,8 +70,8 @@ sorting.
 | `/cucumber/curvature_result` | `CurvatureResult` | `cucumber_analysis_node` | dashboard |
 | `/cucumber/colour_result` | `ColourResult` | `cucumber_analysis_node` | dashboard |
 | `/cucumber/defect_result` | `DefectResult` | `cucumber_analysis_node` | dashboard |
-| `/cucumber/grade_result` | `GradeResult` | `cucumber_analysis_node` | `sort_controller`, dashboard |
-| `/cucumber/scan_enable` | `Bool` | `sort_controller` | seg, analysis, dashboard |
+| `/cucumber/grade_result` | `GradeResult` | `cucumber_analysis_node` | `demo_controller`, dashboard |
+| `/cucumber/scan_enable` | `Bool` | `demo_controller` | seg, analysis, dashboard |
 | `/cucumber/vis_frame` | `Image` (bgr8) | `cucumber_seg_node` | dashboard |
 | `/cucumber/depth/vis_frame` | `Image` (bgr8) | `cucumber_depth_node` | debug/RViz |
 | `/cucumber/system_ready` | `Bool` (latched) | `system_ready` | arm/home/controller/hardware |
@@ -439,11 +439,11 @@ if self._latched and gap > self._rearm_gap_s:
 
 ---
 
-## 6. `sort_controller`
+## 6. `demo_controller`
 
 **Package:** `cucumber_control`
-**Executable:** `ros2 run cucumber_control sort_controller`
-**Code:** `sort_controller.py`
+**Executable:** `ros2 run cucumber_control demo_controller`
+**Code:** `demo_controller.py`
 
 ### Role
 
@@ -503,7 +503,7 @@ than A/B/C, or a zero/non-finite pick point.
 ### Code — accept a grade
 
 ```python
-# sort_controller.py
+# demo_controller.py
 def _take_grade(self):
     msg = self._grade
     if msg is None:
@@ -524,7 +524,7 @@ def _take_grade(self):
 ### Code — the sort sequence
 
 ```python
-# sort_controller.py
+# demo_controller.py
 p = grade.pick_xyz
 x, y = float(p.x), float(p.y)
 z = clamp_z(float(p.z), self._tray_z, self._tray_z_tol)
@@ -568,7 +568,7 @@ motion cannot trigger another grade.
 **Package:** `cucumber_control`
 **Code:** `moveit_interface.py`
 **Important:** this is **not a ROS node**. It is a helper class that wraps the
-`sort_controller` node and creates action clients on it.
+`demo_controller` node and creates action clients on it.
 
 ### Role
 
@@ -661,7 +661,7 @@ the action finishes. `plan_to_pose` sends a `MoveGroup` goal with
 ### End-to-end motion chain
 
 ```
-sort_controller
+demo_controller
   → MoveGroup action (/move_action)
   → move_group
   → arm_group_controller / gripper_group_controller
@@ -841,7 +841,7 @@ async def live(ws: WebSocket):
 | Single-instance detection | `cucumber_seg_node` |
 | 3D pick point + yaw | `cucumber_depth_node` |
 | Stability / grade / grasp freshness | `cucumber_analysis_node` |
-| Motion safety + sequence | `sort_controller` |
+| Motion safety + sequence | `demo_controller` |
 | Planning + execution | `moveit_interface` |
 | Visualization + history | `dashboard_bridge` |
 
@@ -856,7 +856,7 @@ record.
 ### The scan latch contract
 
 ```
-sort_controller  ── /cucumber/scan_enable ──▶  cucumber_seg_node
+demo_controller  ── /cucumber/scan_enable ──▶  cucumber_seg_node
                                             └─▶ cucumber_analysis_node
                                             └─▶ dashboard_bridge (status)
 ```
@@ -873,7 +873,7 @@ cucumber twice.
 2. `system_ready` waits for all required publishers/frames/servers.
 3. It publishes latched `/cucumber/system_ready=true`.
 4. `arm_home` moves to `scanning`.
-5. `sort_controller` starts its FSM and waits for a grade.
+5. `demo_controller` starts its FSM and waits for a grade.
 
 No motion happens before `system_ready` is true.
 
@@ -887,7 +887,7 @@ No motion happens before `system_ready` is true.
 | Depth node cannot resolve depth | `no_grasp` → arm does not move |
 | TF broken | depth falls back to camera frame → analysis rejects → no motion |
 | Analysis library missing | criterion `UNKNOWN`; grade may still publish with `incomplete_analysis` |
-| Grade confidence below floor | `sort_controller` ignores it |
+| Grade confidence below floor | `demo_controller` ignores it |
 | MoveIt planning fails | sort aborts, returns to scan pose |
 | Gripper JTC fails | sort aborts, returns to scan pose |
 | Dashboard bridge down | **no effect** on sorting |
@@ -901,6 +901,6 @@ No motion happens before `system_ready` is true.
 | `cucumber_seg_node` | YOLO + mask cleaning | `CucumberDetection` |
 | `cucumber_depth_node` | median depth + pinhole + TF | `Depth3DResult` |
 | `cucumber_analysis_node` | stability + grading + grasp fusion | `GradeResult` |
-| `sort_controller` | safety gate + FSM | arm/gripper goals, `scan_enable` |
+| `demo_controller` | safety gate + FSM | arm/gripper goals, `scan_enable` |
 | `moveit_interface` | IK/joint planning + JTC | MotionPlanRequest / JointTrajectory |
 | `dashboard_bridge` | topic aggregation | REST + WebSocket records |

@@ -30,7 +30,7 @@ ARM_JOINTS = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "tcp_joint"
 # only the right joint is commanded.
 GRIPPER_JOINTS = ["right_gripper_joint"]
 
-# Hardcoded joint poses. "scanning" is the arm_home/sort_controller startup
+# Hardcoded joint poses. "scanning" is the arm_home/demo_controller startup
 # pose; "rest" is the shutdown pose; "sort_to_bin_*" are the physical drop
 # positions over each grade bin. Only the cucumber grasp uses IK (computed from
 # perception); everything else is one of these named joint poses.

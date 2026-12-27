@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Launch the sort_controller alone (MoveIt must already be running).
+"""Launch the demo_controller alone (MoveIt must already be running).
 
 Standalone Week 3 driver — expects ``cocoabot_moveit_config demo.launch.py`` and
-the perception stack to be up. ``module1_only.launch.py`` wires this together
+the perception stack to be up. ``demo.launch.py`` wires this together
 with the camera + perception when ``with_sort:=true``.
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 
 def generate_launch_description() -> LaunchDescription:
     share = get_package_share_directory("cucumber_control")
-    params_file = os.path.join(share, "config", "sort.yaml")
+    params_file = os.path.join(share, "config", "demo.yaml")
 
     args = [
         DeclareLaunchArgument("scan_pose", default_value="scanning"),
@@ -33,8 +33,8 @@ def generate_launch_description() -> LaunchDescription:
 
     node = Node(
         package="cucumber_control",
-        executable="sort_controller",
-        name="sort_controller",
+        executable="demo_controller",
+        name="demo_controller",
         output="screen",
         parameters=[
             params_file,

@@ -1,7 +1,7 @@
 # Module 2 — Week 3 Log
 
 **Date:** 2026-10-13 · **Focus:** depth→`base_link` TF, grasp in `GradeResult`,
-`moveit_interface.plan_to_pose`, `sort_controller` FSM · **Status:** implemented,
+`moveit_interface.plan_to_pose`, `demo_controller` FSM · **Status:** implemented,
 build + unit tests green; live MoveIt/camera run pending
 
 Plan: `WEEK_3_PLAN.md` (WP1–WP7). Master checklist: `PLAN.md` → Week 3.
@@ -16,10 +16,10 @@ Plan: `WEEK_3_PLAN.md` (WP1–WP7). Master checklist: `PLAN.md` → Week 3.
 | Grasp attach to `GradeResult` | `cucumber_perception/cucumber_analysis_node.py` |
 | Scan latch (`/cucumber/scan_enable`) | `cucumber_seg_node.py`, `cucumber_analysis_node.py` |
 | MoveIt IK interface (`plan_to_pose`) | **new** `cucumber_control/moveit_interface.py` |
-| Sort FSM | **new** `cucumber_control/sort_controller.py` |
+| Sort FSM | **new** `cucumber_control/demo_controller.py` |
 | IK smoke entry | **new** `cucumber_control/moveit_smoke.py` |
 | Pure pose math + safety gate | **new** `cucumber_control/pose_utils.py` |
-| Launch wiring | `cucumber_bringup/launch/module1_only.launch.py` (`with_sort`), **new** `cucumber_control/launch/sort_demo.launch.py` |
+| Launch wiring | `cucumber_bringup/launch/demo.launch.py` (`with_sort`), **new** `cucumber_control/launch/demo_controller.launch.py` |
 
 New package **`cucumber_control`** lives in `ros2_ws` (not `agrobot_scene`) so it
 can depend on `cucumber_msgs` in the same workspace — no cross-workspace build
@@ -55,7 +55,7 @@ camera_color_optical_frame → base_link   (camera_link is a fixed child of link
 
 ## 4. Scan latch (`/cucumber/scan_enable`, `std_msgs/Bool`)
 
-`sort_controller` publishes `false` during SORTING so YOLO idles and the same
+`demo_controller` publishes `false` during SORTING so YOLO idles and the same
 cucumber is not re-graded.
 
 - `cucumber_seg_node` subscribes and skips inference/publishing while disabled.
@@ -73,7 +73,7 @@ cucumber is not re-graded.
 - `moveit_smoke` plans to an arbitrary `base_link` xyz for IK verification:
   `ros2 run cucumber_control moveit_smoke --xyz 0.5 0.0 0.25`.
 
-## 6. `sort_controller` FSM
+## 6. `demo_controller` FSM
 
 ```
 INIT     → wait MoveIt/JTC; arm→scanning; publish scene
@@ -96,12 +96,12 @@ range 0–0.7) — the repo had two meanings of "close" (0.3 grasp in `pick_plac
 
 ## 7. Launch
 
-- `module1_only.launch.py`: new `with_sort:=false` (default unchanged) plus
-  `sort_*` args; launches `sort_controller` on a 10 s timer (after move_group).
+- `demo.launch.py`: `with_sort` (enabled in the final demo) plus
+  `sort_*` args; launches `demo_controller` on a 10 s timer (after move_group).
   The controller holds the `scanning` pose — the same pose `arm_home` uses — so
   there is no competing pose and no override needed.
-- `cucumber_control/launch/sort_demo.launch.py`: standalone (MoveIt already up).
-- `run_module1.sh`: stale-process list now also clears `sort_controller` /
+- `cucumber_control/launch/demo_controller.launch.py`: standalone (MoveIt already up).
+- `run_demo.sh`: stale-process list now also clears `demo_controller` /
   `moveit_smoke`.
 
 ## 8. Verified
@@ -112,10 +112,10 @@ range 0–0.7) — the repo had two meanings of "close" (0.3 grasp in `pick_plac
   `cucumber_bringup`.
 - `pytest`: **13** perception tests (6 stability + 4 grasp-attach + 3 TF) and
   **7** `cucumber_control` tests (pose math + safety gate) pass.
-- `ros2 pkg executables cucumber_control` → `sort_controller`, `moveit_smoke`.
-- `ros2 launch ... --show-args` lists `with_sort` / `sort_*` (module1_only) and
-  the sort args (sort_demo).
-- `SortController` constructs with all params resolved (ActionClients built).
+- `ros2 pkg executables cucumber_control` → `demo_controller`, `moveit_smoke`.
+- `ros2 launch ... --show-args` lists `with_sort` / `sort_*` (demo) and
+  the sort args (standalone demo controller).
+- `DemoController` constructs with all params resolved (ActionClients built).
 
 ## 9. Performance / no-accuracy notes
 
@@ -138,7 +138,7 @@ range 0–0.7) — the repo had two meanings of "close" (0.3 grasp in `pick_plac
 
 ## 11. Camera fix — device rejects 15 fps
 
-`run_module1.sh` was stuck in `checkConnectTimer: device not connected` while
+`run_demo.sh` was stuck in `checkConnectTimer: device not connected` while
 `ros2 launch orbbec_camera gemini.launch.xml` worked. Root cause: the Week 2
 "camera 15 fps" optimization — this device (SV1301S_U3, structured light) has
 **no 15 fps profile**, so the driver logged:
@@ -152,7 +152,7 @@ stream color is enabled - ... fps: 15 ...
 then entered the reconnect loop (and spun at ~98% CPU). Fix: `camera.launch.py`
 defaults `color_fps`/`depth_fps` back to **30** (matching stock
 `gemini.launch.xml`), added `color_format`/`depth_format` passthrough, and
-`module1_only.launch.py` now forwards `color_fps`/`depth_fps`. Verified:
+`demo.launch.py` now forwards `color_fps`/`depth_fps`. Verified:
 wrapper connects, `depth_registration:=true` still works, colour/depth ≈30 Hz,
 topics `/camera/{color,depth}/{image_raw,camera_info}` present. Also killed stale
 `orbbec_camera_node` processes (they hold the device and spin on reconnect).

@@ -30,18 +30,19 @@ Only `ros2_ws` is built here (`cocoabot_ws` is prebuilt and read-only):
 cd Module_2/ros2_ws && source /opt/ros/humble/setup.bash && colcon build --symlink-install
 ```
 
-## 3. Run the full robot (camera + perception + arm)
+## 3. Run the MoveIt demo (camera + perception + arm)
 
 ```bash
 cd Module_2/ros2_ws
-ORBBEC_WS=/home/robotic/workspaces/ros2_ws ./run_module1.sh
+ORBBEC_WS=/home/robotic/workspaces/ros2_ws ./run_demo.sh
 ```
 
-`run_module1.sh` sources ROS + the Orbbec workspace + `cocoabot_ws` and launches
-`module1_only.launch.py`, which:
+`run_demo.sh` sources ROS + the Orbbec workspace + `cocoabot_ws` and launches
+`demo.launch.py`, which:
 
-- starts the camera + `cucumber_perception`, and the arm MoveIt stack
+- starts the camera, segmentation, depth, grading, and dashboard bridge, plus the arm MoveIt stack
   (`cocoabot_moveit_config`);
+- runs the MoveIt-based `demo_controller` by default;
 - moves the arm to the **`scanning`** pose (`joint_1..5 = 0, 62, -69, -65, 0`°)
   and sets the gripper to **`partial_open`**;
 - on **Ctrl-C / shutdown**, closes the gripper and returns the arm to **`rest`**.
@@ -49,10 +50,10 @@ ORBBEC_WS=/home/robotic/workspaces/ros2_ws ./run_module1.sh
 Common overrides:
 
 ```bash
-./run_module1.sh with_arm:=false                 # vision only
-./run_module1.sh arm_rviz:=false                 # skip RViz
-./run_module1.sh camera_name:=camera conf:=0.6   # tune perception
-./run_module1.sh arm_start_pose:=scanning arm_start_gripper:=open
+./run_demo.sh with_arm:=false                 # vision only
+./run_demo.sh arm_rviz:=false                 # skip RViz
+./run_demo.sh camera_name:=camera conf:=0.6   # tune perception
+./run_demo.sh arm_start_pose:=scanning arm_start_gripper:=open
 ```
 
 ## 3b. Run on the real robot (real joints)
@@ -64,43 +65,44 @@ onto the arm by cocoabot's `robot_arm_controller` → `ros_robot_controller`.
 ```bash
 cd Module_2/ros2_ws
 COCOABOT_WS=/home/robotic/workspaces/cocoabot_ws \
-  ./run_module1.sh hardware:=true
+  ./run_demo.sh hardware:=true
 ```
 
 - `COCOABOT_WS` must contain `cocoabot_moveit_config`, `ros_robot_controller` +
-  `ros_robot_controller_msgs`; `run_module1.sh` auto-detects it on laptop/robot.
+  `ros_robot_controller_msgs`; `run_demo.sh` auto-detects it on laptop/robot.
 - On start the arm moves to `scanning` with the gripper `partial_open`; on
   Ctrl-C it closes the gripper and returns to `rest`.
 - The servo board is on `/dev/stm32` (baud 1 000 000); the udev rule
   `99-ttyACM0.rules` handles the STM32 link.
 
-## 3c. Run the sort loop (Week 3, grade → sort)
+## 3c. Grading and sorting (MoveIt demo)
 
-> **A grade alone does not move the arm.** The arm moves only when
-> `sort_controller` is running — i.e. launch with **`with_sort:=true`** (default
-> is `false`). Without it, `/cucumber/grade_result` is published but nothing
-> consumes it, so the robot just sits at the **`scanning`** pose.
+> The demo controller is enabled by default. Pass `with_sort:=false` to grade without sorting.
 
-Adds `sort_controller` (consumes `/cucumber/grade_result.pick_xyz`, uses MoveIt
+Adds `demo_controller` (consumes `/cucumber/grade_result.pick_xyz`, uses MoveIt
 IK only to grasp the cucumber, then moves to the hardcoded
 `sort_to_bin_<grade>` joint pose to drop it):
 
 ```bash
 cd Module_2/ros2_ws
 ORBBEC_WS=/home/robotic/workspaces/ros2_ws \
-  ./run_module1.sh with_sort:=true
+  ./run_demo.sh with_sort:=true
 ```
 
-`run_module1.sh` prints `SORT ENABLED`. The arm holds the **`scanning`** pose
+`run_demo.sh` prints `SORT ENABLED`. The arm holds the **`scanning`** pose
 (the same startup pose `arm_home` uses to point the camera at the tray) while it
-waits for a cucumber. If a grade is ignored, `sort_controller` logs the reason
+waits for a cucumber. If a grade is ignored, `demo_controller` logs the reason
 (`no_grasp`, `low_confidence`, `invalid_pick`, ...).
 
-- `with_sort:=true` launches `cucumber_control/sort_controller` after move_group.
+- `with_sort:=true` launches `cucumber_control/demo_controller` after move_group.
 - Standalone alternative (MoveIt + perception already up):
-  `ros2 launch cucumber_control sort_demo.launch.py`.
+  `ros2 launch cucumber_control demo_controller.launch.py`.
 
 Details: `WEEK_3_LOG.md`.
+
+### Dashboard
+
+The bridge starts automatically with `run_demo.sh`. Connect the existing dashboard frontend to `http://192.168.50.10:8000` (REST) and `ws://192.168.50.10:8765/live` (WebSocket). No laptop ROS process is required. Use `with_dashboard:=false` to disable telemetry.
 
 ## 4. Run the arm alone (no camera)
 
@@ -117,7 +119,8 @@ ros2 run cucumber_control arm_home --ros-args -p start_pose:=scanning
 ```bash
 cd Module_2/ros2_ws && ./scripts/verify_camera.sh    # topics, rates, TF
 ros2 topic echo /cucumber/detections --once           # one detection
-ro ,l
+ros2 topic echo /cucumber/grade_result --once
+```
 
 Success = a live single-instance detection on `/cucumber/detections`, a grade on
 `/cucumber/grade_result` once the cucumber has been still for ~5 frames, and the

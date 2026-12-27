@@ -35,7 +35,7 @@
     # Pause YOLO for this long after a grade is published (arm is sorting).
     # 0.0 = never pause (default; identical loop timing).
     pause_after_grade_s: 0.0
-    # Scan latch: sort_controller publishes false while SORTING (YOLO idles).
+    # Scan latch: demo_controller publishes false while SORTING (YOLO idles).
     scan_enable_topic: /cucumber/scan_enable
 
 # Week 2 — temporal-settle gate + ROI analysis + grade (cucumber_analysis_node).
@@ -48,7 +48,7 @@
     # Grasp source: the depth node's base-frame 3D point (Week 3).
     depth_result_topic: /cucumber/depth_result
     # A depth result older than this is stale => GradeResult gets pick_xyz=0 and
-    # the no_grasp flag (sort_controller then will not move).
+    # the no_grasp flag (demo_controller then will not move).
     grasp_max_age_s: 0.5
     # Only attach a grasp when the depth point is in this arm frame (a
     # camera-frame fallback must not be sent as pick_xyz).

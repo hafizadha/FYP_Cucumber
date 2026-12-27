@@ -3,7 +3,7 @@
 <package format="3">
   <name>cucumber_control</name>
   <version>0.1.0</version>
-  <description>Grasp computation + MoveIt IK interface + sort_controller FSM (Module 2 Week 3).</description>
+  <description>Grasp computation + MoveIt IK interface + demo_controller FSM (Module 2 Week 3).</description>
   <maintainer email="hafizadhaazahari@gmail.com">hafizadha</maintainer>
   <license>MIT</license>
 

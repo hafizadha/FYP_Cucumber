@@ -1,7 +1,7 @@
 # Cucumber Sorting Robot — ROS 2 Architecture & Design
 
 > Module 2 of the cucumber grading/sorting FYP. ROS 2 Humble. This document
-> covers the **design, data flow, perception, motion (MoveIt IK + numeric IK),
+> covers the **design, data flow, perception, motion (MoveIt IK),
 > and the launch manual**. Companion to `README.md` (build/run/how-to-verify).
 
 ---
@@ -36,9 +36,7 @@ the controller refuses to move unless that grade passes a safety gate.
         ┌───────────────────────────── CONTROL ─────────────────────────────┐
         │  system_ready (latched gate)  ·  arm_home (home/rest lifecycle)   │
         │  controller FSM (SCANNING → SORTING):                             │
-        │     demo_controller       hardcoded joints, direct JTC            │
-        │     autonomous_controller simple numeric IK (arm_ik), direct JTC  │
-        │     sort_controller       MoveIt IK (moveit_interface)            │
+        │     demo_controller       MoveIt IK (moveit_interface)            │
         └──────────────────────────────┬────────────────────────────────────┘
                                         │ FollowJointTrajectory actions
                                         ▼
@@ -56,7 +54,7 @@ the controller refuses to move unless that grade passes a safety gate.
 |---|---|
 | `cucumber_msgs` | 6 custom messages (contract below) |
 | `cucumber_perception` | `cucumber_seg_node`, `cucumber_analysis_node`, `cucumber_depth_node`, `stability.py`, `module1.py` shim |
-| `cucumber_control` | controllers + `moveit_interface.py`, `arm_ik.py`, `arm_home.py`, `system_ready.py`, `pose_utils.py` |
+| `cucumber_control` | controllers + `moveit_interface.py`, `arm_home.py`, `system_ready.py`, `pose_utils.py` |
 | `cucumber_bringup` | top-level launch files that wire camera + perception + arm + controller |
 
 Module 1 analysis (curvature/colour/defects/grading) is **reused, not copied**:
@@ -241,19 +239,9 @@ angle = math.atan2(vy, vx)
 
 ---
 
-## 5. Deep dive — motion: MoveIt IK vs. simple numeric IK
+## 5. Deep dive — MoveIt motion
 
-There are **three motion strategies** in this repo, reflecting the project's
-evolution from "real MoveIt IK" to a "viva demo" that removes the MoveIt
-dependency:
-
-| Controller | IK / planning | Arm drive | Used by |
-|---|---|---|---|
-| `sort_controller` | **MoveIt IK** (`plan_to_pose`) | MoveIt → `/move_action` → JTC | `module1_only.launch.py` `with_sort:=true` |
-| `autonomous_controller` | **Simple numeric IK** (`arm_ik.solve_ik`) | direct JTC (no MoveIt) | `autonomous.launch.py` |
-| `demo_controller` | none (hardcoded joints) | direct JTC (no MoveIt) | `demo.launch.py` |
-
-All three end at the same `ros2_control` `FollowJointTrajectory` action servers:
+The controller uses MoveIt to plan pose and joint targets, and the following `ros2_control` action servers execute trajectories:
 
 ```
 /arm_group_controller/follow_joint_trajectory     (joint_1..4, joint_5, tcp_joint)
@@ -306,7 +294,7 @@ ARM_POSES = {
 }
 ```
 
-`sort_controller` uses `plan_to_pose` for the grasp and `arm_to` for everything
+`demo_controller` uses `plan_to_pose` for the grasp and `arm_to` for everything
 else:
 
 ```python
@@ -323,71 +311,6 @@ steps = [
 
 The gripper-down orientation is derived from `pick_angle_rad` with a fixed roll
 of π (`pose_utils.down_yaw_quaternion`).
-
-### 5.2 Simple numeric IK (`arm_ik.py`)
-
-A ROS-free, pure-NumPy IK used by `autonomous_controller`. It models the arm as a
-6R chain with the DH-like transforms taken verbatim from `final_arm.urdf`:
-
-```python
-_JOINT_DEFS = [  # (origin xyz, rpy, axis)
-    ([0.0, 0.0, 0.0627], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]),        # joint_1  yaw
-    ([0.0, 0.0, 0.058],  [0.0, 0.0, 0.0], [0.0, 1.0, 0.0]),        # joint_2  pitch
-    ([-0.291, 0.0, 0.0], [1.5708, 0.0, -1.5708], [-1.0, 0.0, 0.0]),# joint_3  pitch
-    ...
-]
-
-def fk(angles):  # 4x4 TCP pose via product-of-exponentials
-    m = np.eye(4)
-    for (origin, rpy, axis), ang in zip(_JOINT_DEFS, angles):
-        m = m @ _tf(origin, rpy) @ _axis_rot(axis, ang)
-    return m
-```
-
-`solve_ik` targets the **TCP position** (not orientation), solving only the first
-four joints (base yaw + three parallel pitch joints) with **damped least squares
-on a finite-difference Jacobian**, pinning `joint_5` / `tcp_joint` (gripper
-roll/yaw) at fixed values:
-
-```python
-def solve_ik(target, seed=None, fixed=None, max_iter=300, tol=1e-5, damping=0.01):
-    q = np.array(seed if seed is not None else DETECT_POSE, dtype=float)
-    variable = [i for i in range(6) if i not in fixed]   # default {4:0, 5:0}
-    for _ in range(max_iter):
-        residual = target - fk_position(q)
-        if np.linalg.norm(residual) < tol: return q, True
-        jac = np.zeros((3, len(variable)))
-        for k, i in enumerate(variable):                 # finite-difference Jacobian
-            q_plus = q.copy(); q_plus[i] += step_h
-            jac[:, k] = (fk_position(q_plus) - fk_position(q)) / step_h
-        a = jac @ jac.T + damping * np.eye(3)            # damped least squares
-        q[variable] += jac.T @ np.linalg.solve(a, residual)
-        np.clip(q, limits[:, 0], limits[:, 1], out=q)    # respect joint limits
-    return q, False
-```
-
-Because the three pitch joints are parallel, a 3-DOF position target has a
-well-conditioned 4-joint solution; DLS handles the remaining redundancy and keeps
-the solution near the seed. The controller then feeds the resulting joints
-directly to the JTC server (no `move_group`, no collision checking):
-
-```python
-# autonomous_controller._sort
-pre  = self._ik_joints(x, y, z + self._approach_z)   # approach from above
-pick = self._ik_joints(x, y, z)                      # descend to the cucumber
-```
-
-### 5.3 Why two IK paths exist
-
-- `sort_controller` + `moveit_interface` is the "proper" approach: MoveIt plans
-  with full kinematics, and the pose is constrained in position *and*
-  orientation.
-- `autonomous_controller` + `arm_ik` was added for the **viva demo** to remove
-  the `move_group`/planning-scene dependency and make the grasp deterministic and
-  fast; it intentionally skips collision checking.
-
-Both read the exact same perception contract (`GradeResult.pick_xyz` +
-`pick_angle_rad`), so the perception side is agnostic to which motion stack runs.
 
 ---
 
@@ -416,14 +339,14 @@ Publishes a **latched** `/cucumber/system_ready` only after observation-only
 checks pass: arm (`/move_action` + JTC servers + live `/joint_states`), camera
 (publishers + ≥1 colour frame), perception (seg/depth/analysis publishers), and
 optionally TF (`camera_color_optical_frame → base_link`). `arm_home`,
-`sort_controller`, and the real-servo bridge all block on this topic.
+`demo_controller`, and the real-servo bridge all block on this topic.
 
 ### 6.4 Homing & graceful shutdown (`arm_home`)
 
 Startup: MoveIt-plans to `scanning` and sets the gripper `partial_open`.
 Shutdown: drives the arm **directly to the controllers** (no MoveIt) back to
 `rest`/`close` — fast and independent of `move_group`, which may already be
-tearing down. `run_module1.sh` deliberately owns `arm_home`'s lifecycle so the
+tearing down. `run_demo.sh` deliberately owns `arm_home`'s lifecycle so the
 return-to-rest completes *before* the launch stack is killed.
 
 ---
@@ -434,13 +357,11 @@ return-to-rest completes *before* the launch stack is killed.
 
 | Script | Launches | Motion |
 |---|---|---|
-| `run_module1.sh` | `module1_only.launch.py` (camera + perception + optional arm home/sort) | `sort_controller` iff `with_sort:=true` |
-| `run_autonomous.sh` | `autonomous.launch.py` | `autonomous_controller` (numeric IK) |
-| `run_demo.sh` | `demo.launch.py` | `demo_controller` (hardcoded) |
+| `run_demo.sh` | `demo.launch.py` (camera + perception + optional arm home/sort) | `demo_controller` (sorting enabled by default) |
 
-All three kill stale nodes, source `/opt/ros/humble` + `ORBBEC_WS` + `COCOABOT_WS`
-+ this workspace, then run `ros2 launch`. Args pass through, e.g.
-`./run_autonomous.sh conf:=0.6 confidence_floor:=0.5`.
+The script kills stale nodes, sources `/opt/ros/humble` + `ORBBEC_WS` + `COCOABOT_WS`
++ this workspace, then runs `ros2 launch`. Args pass through, e.g.
+`./run_demo.sh sort_confidence_floor:=0.5`.
 
 ### Launch files
 
@@ -448,24 +369,20 @@ All three kill stale nodes, source `/opt/ros/humble` + `ORBBEC_WS` + `COCOABOT_W
 |---|---|
 | `camera.launch.py` | Orbbec `gemini.launch.xml`; 640×480 colour @30, depth registered, IR/point-cloud off, TF on |
 | `perception.launch.py` | `cucumber_seg_node` (+ optional `cucumber_analysis_node`, `cucumber_depth_node`) |
-| `module1_only.launch.py` | camera + perception + cocoabot arm (MoveIt) + optional `arm_home`, `sort_controller`, `system_ready`; vision-first |
-| `autonomous.launch.py` | camera + perception (depth on) + arm + `autonomous_controller` + `system_ready` |
-| `demo.launch.py` | camera + perception (depth off) + arm + `demo_controller` + `system_ready` |
+| `demo.launch.py` | camera + perception + cocoabot arm (MoveIt) + optional `arm_home`, `demo_controller`, `system_ready`; all local |
 | `hardware.launch.py` | `ros_robot_controller` serial driver + `robot_arm_controller` bridge, held until `system_ready` |
-| `sort_demo.launch.py` | `sort_controller` alone (assumes MoveIt + perception already up) |
+| `demo_controller.launch.py` | `demo_controller` alone (assumes MoveIt + perception already up) |
 
 Common launch args: `camera_name`, `weights`, `conf`, `process_rate_hz`,
 `depth_registration`, `run_depth`, `with_arm`, `with_sort`, `hardware`,
-`confidence_floor`, `arm_rviz`.
+`sort_confidence_floor`, `arm_rviz`.
 
 ### Config files
 
 | File | Node(s) | Highlights |
 |---|---|---|
 | `perception.yaml` | seg / analysis / depth | `imgsz/conf/iou`, settle epsilons, grasp frame, depth scale |
-| `sort.yaml` | `sort_controller` | `scan_pose`, `approach/lift_height`, `pos_tol`, `gripper_close_rad` |
-| `autonomous.yaml` | `autonomous_controller` | `scanning_pose`, bin poses, `approach_offset_z`, `ik_fixed_*`, gripper |
-| `demo.yaml` | `demo_controller` | hardcoded `pick`, bin poses, gripper |
+| `demo.yaml` | `demo_controller` | `scan_pose`, `approach/lift_height`, `pos_tol`, `gripper_close_rad` |
 
 ---
 
@@ -473,7 +390,7 @@ Common launch args: `camera_name`, `weights`, `conf`, `process_rate_hz`,
 
 ```
 ros2_ws/
-├── run_{module1,autonomous,demo}.sh   # one-shot bringup scripts
+├── run_demo.sh   # one-shot bringup scripts
 ├── scripts/verify_camera.sh           # topic/TF/rate checks
 └── src/
     ├── cucumber_msgs/msg/*.msg        # 6 message contracts
@@ -484,11 +401,8 @@ ros2_ws/
     │   ├── stability.py                # temporal settle gate (ROS-free)
     │   └── module1.py                  # Module_1 import shim
     ├── cucumber_control/
-    │   ├── sort_controller.py          # MoveIt IK FSM
-    │   ├── autonomous_controller.py    # numeric-IK FSM (viva)
-    │   ├── demo_controller.py          # hardcoded FSM
+    │   ├── demo_controller.py          # MoveIt IK FSM
     │   ├── moveit_interface.py         # MoveGroup wrapper (pose/joints)
-    │   ├── arm_ik.py                   # FK + DLS numeric IK (ROS-free)
     │   ├── arm_home.py                 # home/rest lifecycle
     │   ├── system_ready.py             # latched readiness gate
     │   └── pose_utils.py               # grade gate, quaternion helpers (ROS-free)

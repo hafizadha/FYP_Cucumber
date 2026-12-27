@@ -24,9 +24,7 @@ setup(
     tests_require=["pytest"],
     entry_points={
         "console_scripts": [
-            "sort_controller = cucumber_control.sort_controller:main",
             "demo_controller = cucumber_control.demo_controller:main",
-            "autonomous_controller = cucumber_control.autonomous_controller:main",
             "arm_home = cucumber_control.arm_home:main",
             "system_ready = cucumber_control.system_ready:main",
         ],

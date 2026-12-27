@@ -5,7 +5,6 @@ from cucumber_telemetry import dashboard_bridge as module
 def test_raw_camera_topics_are_accepted():
     for topic in (
         "/camera/color/image_raw",
-        "/cucumber/inference/image_raw",
         "/cam2/color/image_raw",
     ):
         assert module._select_live_frame_topic(topic) == topic

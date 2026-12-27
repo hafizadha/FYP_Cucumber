@@ -1,53 +1,50 @@
-# demo_controller — simple viva-demo sort loop.
-#
-# DIFFERENCE FROM THE FULL SYSTEM (sort_controller + moveit_interface):
-#   * Every arm move is a HARDCODED joint pose (no MoveIt IK, no planning scene).
-#   * The arm is driven DIRECTLY to the ros2_control JTC action servers, so
-#     move_group / collision checking are never invoked.
-#   * The cucumber is assumed to sit in a FIXED tray slot, so `pick` is a
-#     constant joint pose. Vision still runs and only selects the bin (A/B/C).
-#
-# All arm poses are 6 values in radians: [joint_1, joint_2, joint_3, joint_4,
-# joint_5, tcp_joint]. Joint limits (final_arm.urdf):
-#   joint_1 [-1.57, 1.57], joint_2 [0, 3.142], joint_3 [-3.142, 0],
-#   joint_4 [-1.57, 1.57], joint_5 [-1.57, 1.57], tcp_joint [-1.57, 1.57].
-#
-# `pick` places the gripper over the fixed cucumber slot (tuned to the real arm).
+# demo_controller — grade -> sort FSM (PLAN.md Week 3).
+# Override any value on the command line:
+#   ros2 run cucumber_control demo_controller --ros-args -p approach_height_m:=0.10
 /demo_controller:
   ros__parameters:
-    # ---- hardcoded arm poses (radians) ----
-    scanning:      [0.0, 1.0821, -1.2043, -1.1345, 0.0, 0.0]
-    pick:          [0.0, 2.1118, -1.9373, -0.9250, 0.0, 0.0]   # 0, 121, -111, -53, 0, 0 (deg)
-    lift:          [0.0, 1.3614, -0.7679, 0.6632, 0.0, 0.0]   # 0, 78, -44, 38, 0, 0 (deg)
-    sort_to_bin_a: [0.5411, 1.6057, -1.5359, -0.0175, -0.0349, 0.0873]   # 31, 92, -88, -1, -2, 5 (deg)
-    sort_to_bin_b: [0.4712, 2.3736, -2.2166, -0.3316, -0.3142, -0.1571]
-    sort_to_bin_c: [-0.4538, 1.6581, -1.7104, -0.0349, 0.0, 0.5061]   # -26, 95, -98, -2, 0, 29 (deg)
+    # MoveIt group / end-effector link (must match the SRDF).
+    arm_group: arm_group
+    ee_link: tcp_link
+    # Named joint pose the arm holds while scanning for a cucumber. Must match
+    # arm_home's startup pose so the camera keeps pointing at the tray.
+    scan_pose: scanning
 
-    # ---- gripper (right_gripper_joint, range 0.0 closed .. 0.7 open) ----
-    # The physical gripper is a bus servo with NO software torque magnitude, so
-    # "more grip force" = grip position (servo pulse). A small NEGATIVE value
-    # over-travels past "fully closed" (higher servo pulse) so the fingers press
-    # harder into the cucumber. Tune lower (-0.05 .. -0.15) for a firmer hold.
-    gripper_open: 0.7
-    gripper_close: -0.08
+    # Planning.
+    velocity_scaling: 0.3
+    accel_scaling: 0.3
+    pos_tol_m: 0.01
+    ang_tol_rad: 0.1
+    constrain_orientation: true
+    # Gripper-down base roll (pi); yaw comes from GradeResult.pick_angle_rad.
+    grasp_roll: 3.14159
 
-    # ---- motion ----
-    # Seconds each arm/gripper trajectory is given to finish.
-    arm_move_duration_s: 2.0
-    gripper_move_duration_s: 1.5
+    # Grasp sequence (metres). Drop to a bin uses the hardcoded
+    # sort_to_bin_<grade> joint pose in moveit_interface.ARM_POSES.
+    approach_height_m: 0.08
+    lift_height_m: 0.10
+    grasp_depth_offset_m: 0.0
+    # Raise the approach, grasp and lift targets to compensate for sag (m).
+    pick_z_offset_m: 0.0
+    # Clamp a noisy pick height to the tray plane.
+    tray_z: 0.0
+    tray_z_tol_m: 0.03
 
-    # ---- safety / loop ----
-    # Only grades A/B/C with confidence >= this move the arm.
+    # Safety: only act on a confident, valid, graspable grade.
     confidence_floor: 0.5
+    # 0.0 => wait forever for a grade.
+    wait_grade_timeout_s: 0.0
 
-    # ---- topics / gates ----
+    # Topics.
     grade_topic: /cucumber/grade_result
     scan_enable_topic: /cucumber/scan_enable
+
+    # Startup gate: block until the whole stack is READY before INIT.
     ready_topic: /cucumber/system_ready
     wait_for_ready: true
     ready_timeout_s: 300.0
-    ready_grace_s: 10.0
 
-    # JTC action servers (ros2_control controllers, no move_group needed).
-    arm_controller_action: /arm_group_controller/follow_joint_trajectory
-    gripper_controller_action: /gripper_group_controller/follow_joint_trajectory
+    # Gripper: 'open' named state + explicit grasp closure angle (rad).
+    # Range 0.0 (fully closed) .. 0.7 (fully open); tuned to cucumber diameter.
+    gripper_open: open
+    gripper_close_rad: 0.3

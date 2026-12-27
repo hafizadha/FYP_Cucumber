@@ -1,27 +1,47 @@
 #!/usr/bin/env python3
-"""Sort cucumbers using fixed joint poses.
+"""demo_controller — owns the grade -> sort loop (PLAN.md Week 3).
 
-The grade selects the bin; the pick position is fixed. Commands go directly
-to the arm and gripper trajectory controllers, without MoveIt planning."""
+State machine::
+
+    INIT     -> wait MoveIt/JTC, move to the scan pose (arm_home's "scanning")
+    SCANNING -> scan_enable=true; wait for a fresh, valid GradeResult
+    SORTING  -> scan_enable=false (latch); pre_grasp -> grasp -> close ->
+                lift -> sort_to_bin(grade) -> open -> return scan pose
+             -> SCANNING (next cucumber)
+
+Safety: no (valid) ``GradeResult`` => no motion. A grade is only acted on when
+its ``pick_xyz`` is non-zero/finite, it carries no ``no_grasp`` flag, and its
+confidence is >= ``confidence_floor``. Perception is latched off during SORTING
+so the arm's own motion and the same cucumber are not re-detected.
+
+The node runs the FSM in a blocking ``run()`` loop: it must not be added to an
+external executor.
+"""
 from __future__ import annotations
 
+import math
 import signal
 import threading
 import time
 
-import builtin_interfaces.msg
 import rclpy
-from control_msgs.action import FollowJointTrajectory
-from rclpy.action import ActionClient
+from geometry_msgs.msg import PoseStamped
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.signals import SignalHandlerOptions
 from std_msgs.msg import Bool
-from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from cucumber_msgs.msg import GradeResult
 
-from cucumber_control.pose_utils import grade_to_bin
+from cucumber_control.moveit_interface import (
+    FRAME_ID,
+    MoveItInterface,
+)
+from cucumber_control.pose_utils import (
+    actionable_grade,
+    clamp_z,
+    down_yaw_quaternion,
+)
 
 # FSM states.
 INIT = "INIT"
@@ -29,89 +49,103 @@ SCANNING = "SCANNING"
 SORTING = "SORTING"
 STOPPED = "STOPPED"
 
-ARM_JOINTS = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "tcp_joint"]
-GRIPPER_JOINTS = ["right_gripper_joint"]
-
 
 class DemoController(Node):
     def __init__(self) -> None:
         super().__init__("demo_controller")
 
-        self.declare_parameter("scanning", [0.0] * 6)
-        self.declare_parameter("pick", [0.0] * 6)
-        self.declare_parameter("lift", [0.0] * 6)
-        self.declare_parameter("sort_to_bin_a", [0.0] * 6)
-        self.declare_parameter("sort_to_bin_b", [0.0] * 6)
-        self.declare_parameter("sort_to_bin_c", [0.0] * 6)
-        self.declare_parameter("gripper_open", 0.7)
-        self.declare_parameter("gripper_close", 0.3)
-        self.declare_parameter("arm_move_duration_s", 2.0)
-        self.declare_parameter("gripper_move_duration_s", 1.5)
+        # Pose / planning.
+        self.declare_parameter("arm_group", "arm_group")
+        self.declare_parameter("ee_link", "tcp_link")
+        # Pose the arm holds while scanning for a cucumber. This is the same
+        # pose arm_home uses at startup (camera pointed at the tray).
+        self.declare_parameter("scan_pose", "scanning")
+        self.declare_parameter("velocity_scaling", 0.3)
+        self.declare_parameter("accel_scaling", 0.3)
+        self.declare_parameter("pos_tol_m", 0.01)
+        self.declare_parameter("ang_tol_rad", 0.1)
+        self.declare_parameter("constrain_orientation", True)
+        # Gripper-down orientation base roll (pi) and approach yaw source.
+        self.declare_parameter("grasp_roll", 3.14159)
+        # Sequence heights / offsets (m).
+        self.declare_parameter("approach_height_m", 0.08)
+        self.declare_parameter("lift_height_m", 0.10)
+        self.declare_parameter("grasp_depth_offset_m", 0.0)
+        self.declare_parameter("pick_z_offset_m", 0.0)
+        # Clamp a noisy pick height to the tray plane.
+        self.declare_parameter("tray_z", 0.0)
+        self.declare_parameter("tray_z_tol_m", 0.03)
+
+        # Safety / sequence.
         self.declare_parameter("confidence_floor", 0.5)
+        self.declare_parameter("wait_grade_timeout_s", 0.0)  # 0 => forever
+
+        # Topics.
         self.declare_parameter("grade_topic", "/cucumber/grade_result")
         self.declare_parameter("scan_enable_topic", "/cucumber/scan_enable")
+        # Startup gate: wait until the whole stack is up before INIT.
         self.declare_parameter("ready_topic", "/cucumber/system_ready")
         self.declare_parameter("wait_for_ready", True)
         self.declare_parameter("ready_timeout_s", 300.0)
         self.declare_parameter("ready_grace_s", 10.0)
-        self.declare_parameter(
-            "arm_controller_action",
-            "/arm_group_controller/follow_joint_trajectory",
-        )
-        self.declare_parameter(
-            "gripper_controller_action",
-            "/gripper_group_controller/follow_joint_trajectory",
-        )
 
-        def _pose(name: str) -> list[float]:
-            return [float(v) for v in self.get_parameter(name).value]
+        # Gripper presets. Open is a named state; the grasp closure is an
+        # explicit finger angle (0.0 fully closed .. 0.7 fully open) so it can
+        # be tuned to the cucumber diameter without a name collision.
+        self.declare_parameter("gripper_open", "open")
+        self.declare_parameter("gripper_close_rad", 0.3)
 
-        self._poses = {
-            "scanning": _pose("scanning"),
-            "pick": _pose("pick"),
-            "lift": _pose("lift"),
-            "sort_to_bin_a": _pose("sort_to_bin_a"),
-            "sort_to_bin_b": _pose("sort_to_bin_b"),
-            "sort_to_bin_c": _pose("sort_to_bin_c"),
-        }
-        self._gripper_open = float(self.get_parameter("gripper_open").value)
-        self._gripper_close = float(self.get_parameter("gripper_close").value)
-        self._arm_dur = float(self.get_parameter("arm_move_duration_s").value)
-        self._grip_dur = float(self.get_parameter("gripper_move_duration_s").value)
+        self._arm_group = str(self.get_parameter("arm_group").value)
+        self._ee_link = str(self.get_parameter("ee_link").value)
+        self._scan_pose = str(self.get_parameter("scan_pose").value)
+        self._pos_tol = float(self.get_parameter("pos_tol_m").value)
+        self._ang_tol = float(self.get_parameter("ang_tol_rad").value)
+        self._constrain_orientation = bool(
+            self.get_parameter("constrain_orientation").value
+        )
+        self._grasp_roll = float(self.get_parameter("grasp_roll").value)
+        self._approach = float(self.get_parameter("approach_height_m").value)
+        self._lift = float(self.get_parameter("lift_height_m").value)
+        self._grasp_offset = float(self.get_parameter("grasp_depth_offset_m").value)
+        self._pick_z_offset = float(self.get_parameter("pick_z_offset_m").value)
+        if not math.isfinite(self._pick_z_offset):
+            raise ValueError("pick_z_offset_m must be finite")
+        self._tray_z = float(self.get_parameter("tray_z").value)
+        self._tray_z_tol = float(self.get_parameter("tray_z_tol_m").value)
         self._conf_floor = float(self.get_parameter("confidence_floor").value)
+        self._wait_timeout = float(self.get_parameter("wait_grade_timeout_s").value)
         self._grade_topic = str(self.get_parameter("grade_topic").value)
         self._scan_enable_topic = str(self.get_parameter("scan_enable_topic").value)
         self._ready_topic = str(self.get_parameter("ready_topic").value)
         self._wait_for_ready = bool(self.get_parameter("wait_for_ready").value)
         self._ready_timeout = float(self.get_parameter("ready_timeout_s").value)
         self._ready_grace = float(self.get_parameter("ready_grace_s").value)
-        self._arm_action = str(self.get_parameter("arm_controller_action").value)
-        self._gripper_action = str(
-            self.get_parameter("gripper_controller_action").value
+        self._gripper_open = str(self.get_parameter("gripper_open").value)
+        self._gripper_close_rad = float(
+            self.get_parameter("gripper_close_rad").value
         )
 
-        # Direct JTC clients (bypass move_group entirely).
-        self._arm_client = ActionClient(self, FollowJointTrajectory, self._arm_action)
-        self._gripper_client = ActionClient(
-            self, FollowJointTrajectory, self._gripper_action
+        self._iface = MoveItInterface(
+            self,
+            arm_group=self._arm_group,
+            ee_link=self._ee_link,
+            velocity_scaling=float(self.get_parameter("velocity_scaling").value),
+            accel_scaling=float(self.get_parameter("accel_scaling").value),
         )
 
         self._scan_pub = self.create_publisher(Bool, self._scan_enable_topic, 10)
         self._grade: GradeResult | None = None
+        self._grade_t = 0.0
         self._grade_sub = self.create_subscription(
             GradeResult, self._grade_topic, self._on_grade, 10
         )
-
-        self._ready = False
-        self._ready_sub = self.create_subscription(
-            Bool, self._ready_topic, self._on_ready, self._ready_qos()
-        )
-
         self._state = INIT
         self._stop = threading.Event()
 
-        self.get_logger().info(
-            "demo_controller ready (hardcoded joints, direct JTC, no MoveIt)."
+        # Latched startup gate (system_ready).
+        self._ready = False
+        self._ready_sub = self.create_subscription(
+            Bool, self._ready_topic, self._on_ready, self._ready_qos()
         )
 
     @staticmethod
@@ -126,33 +160,31 @@ class DemoController(Node):
         if msg.data:
             self._ready = True
 
-    def _on_grade(self, msg: GradeResult) -> None:
-        self._grade = msg
-
-    # Readiness
-
     def _wait_ready(self) -> bool:
+        """Block until /cucumber/system_ready flips true (or timeout/stop)."""
         if not self._wait_for_ready:
             return True
         self.get_logger().info(
             f"Waiting for the stack to be READY on '{self._ready_topic}' ..."
         )
         deadline = time.monotonic() + self._ready_timeout
-        last = time.monotonic()
+        last = 0.0
         no_pub_since = None
         while rclpy.ok() and not self._stop.is_set():
             rclpy.spin_once(self, timeout_sec=0.1)
             now = time.monotonic()
             if self._ready:
-                self.get_logger().info("System READY; starting the demo FSM.")
+                self.get_logger().info("System READY; starting the sort FSM.")
                 return True
+            # Standalone fallback: no coordinator -> don't block forever; the
+            # subsequent wait_for_servers() will gate on MoveIt directly.
             if self.count_publishers(self._ready_topic) == 0:
                 if no_pub_since is None:
                     no_pub_since = now
                 elif now - no_pub_since >= self._ready_grace:
                     self.get_logger().warn(
                         f"no publisher on '{self._ready_topic}'; proceeding "
-                        "ungated (waiting for the JTC servers directly)."
+                        "ungated (waiting for MoveIt directly)."
                     )
                     return True
             else:
@@ -165,85 +197,65 @@ class DemoController(Node):
                 )
             if now >= deadline:
                 self.get_logger().error(
-                    f"system_ready not received within {self._ready_timeout:.0f}s."
+                    f"system_ready not received within "
+                    f"{self._ready_timeout:.0f}s."
                 )
                 return False
         return False
 
-    # Direct JTC motion
+    # Inputs
 
-    def _move_joints(
-        self, client: ActionClient, joint_names: list[str], values: list[float],
-        duration: float, label: str,
-    ) -> bool:
-        goal = FollowJointTrajectory.Goal()
-        trajectory = JointTrajectory()
-        trajectory.joint_names = joint_names
-        trajectory_point = JointTrajectoryPoint()
-        trajectory_point.positions = [float(v) for v in values]
-        sec = int(duration)
-        trajectory_point.time_from_start = builtin_interfaces.msg.Duration(
-            sec=sec, nanosec=int((duration - sec) * 1e9)
-        )
-        trajectory.points = [trajectory_point]
-        goal.trajectory = trajectory
+    def _on_grade(self, msg: GradeResult) -> None:
+        self._grade = msg
+        self._grade_t = time.monotonic()
 
-        send_future = client.send_goal_async(goal)
-        rclpy.spin_until_future_complete(self, send_future)
-        handle = send_future.result()
-        if handle is None or not handle.accepted:
-            self.get_logger().error(f"{label}: JTC goal rejected.")
-            return False
-        result_future = handle.get_result_async()
-        rclpy.spin_until_future_complete(
-            self, result_future, timeout_sec=duration + 5.0
+    def _take_grade(self) -> GradeResult | None:
+        """Return the pending grade iff it is a valid, actionable grasp."""
+        msg = self._grade
+        if msg is None:
+            return None
+        self._grade = None
+        p = msg.pick_xyz
+        ok, reason = actionable_grade(
+            msg.grade, float(msg.confidence), msg.flags,
+            p.x, p.y, p.z, self._conf_floor,
         )
-        if not result_future.done():
-            handle.cancel_goal_async()
-            self.get_logger().error(f"{label}: JTC result timed out.")
-            return False
-        code = result_future.result().result.error_code
-        ok = code == FollowJointTrajectory.Result.SUCCESSFUL
-        self.get_logger().info(
-            f"{label}: {'done' if ok else f'failed (JTC {code})'}"
-        )
-        return ok
+        if not ok:
+            self.get_logger().warn(f"Ignoring grade ({reason}); not moving.")
+            return None
+        return msg
 
-    def _arm_to(self, pose: str) -> bool:
-        if pose not in self._poses:
-            self.get_logger().error(f"Unknown pose '{pose}'.")
-            return False
-        self.get_logger().info(f"── arm -> {pose} ──")
-        return self._move_joints(
-            self._arm_client, ARM_JOINTS, self._poses[pose], self._arm_dur, pose
-        )
-
-    def _gripper_to(self, value: float, label: str) -> bool:
-        return self._move_joints(
-            self._gripper_client, GRIPPER_JOINTS, [value], self._grip_dur, label
-        )
-
-    def _set_scan(self, enabled: bool) -> None:
+    def set_scan(self, enabled: bool) -> None:
         msg = Bool()
         msg.data = bool(enabled)
         self._scan_pub.publish(msg)
         self.get_logger().info(f"scan_enable = {enabled}")
 
-    def _take_grade(self) -> GradeResult | None:
-        msg = self._grade
-        self._grade = None
-        if msg is None:
-            return None
-        if grade_to_bin(msg.grade) is None:
-            self.get_logger().warn(f"Ignoring grade '{msg.grade}' (not A/B/C).")
-            return None
-        if float(msg.confidence) < self._conf_floor:
-            self.get_logger().warn(
-                f"Ignoring grade '{msg.grade}' (confidence "
-                f"{msg.confidence:.2f} < {self._conf_floor})."
-            )
-            return None
-        return msg
+
+
+    # Pose helpers
+
+    def _pose(self, x: float, y: float, z: float, yaw: float) -> PoseStamped:
+        p = PoseStamped()
+        p.header.frame_id = FRAME_ID
+        p.pose.position.x = float(x)
+        p.pose.position.y = float(y)
+        p.pose.position.z = float(z)
+        qx, qy, qz, qw = down_yaw_quaternion(yaw, self._grasp_roll)
+        p.pose.orientation.x = qx
+        p.pose.orientation.y = qy
+        p.pose.orientation.z = qz
+        p.pose.orientation.w = qw
+        return p
+
+    def _go(self, x, y, z, yaw, label: str) -> bool:
+        self.get_logger().info(f"── {label} ──")
+        return self._iface.plan_to_pose(
+            self._pose(x, y, z, yaw),
+            pos_tol=self._pos_tol,
+            ang_tol=self._ang_tol,
+            constrain_orientation=self._constrain_orientation,
+        )
 
     # FSM
 
@@ -251,53 +263,74 @@ class DemoController(Node):
         if not self._wait_ready():
             self.get_logger().error("System not ready; demo_controller idle.")
             return
-        if not self._arm_client.wait_for_server(timeout_sec=120.0):
-            self.get_logger().error("Arm JTC server unavailable; demo idle.")
-            return
-        if not self._gripper_client.wait_for_server(timeout_sec=120.0):
-            self.get_logger().error("Gripper JTC server unavailable; demo idle.")
+        if not self._iface.wait_for_servers():
+            self.get_logger().error("Servers unavailable; demo_controller idle.")
             return
 
-        self._state = INIT
-        self.get_logger().info("INIT: moving to 'scanning' pose.")
-        if not self._arm_to("scanning"):
-            self.get_logger().warn("Could not reach 'scanning'; continuing anyway.")
+        self.get_logger().info(f"INIT: moving to scan pose '{self._scan_pose}'")
+        if not self._iface.arm_to(self._scan_pose):
+            self.get_logger().warn(
+                f"Could not reach '{self._scan_pose}'; continuing anyway."
+            )
 
         while rclpy.ok() and not self._stop.is_set():
             self._state = SCANNING
-            self._set_scan(True)
+            self.set_scan(True)
             grade = self._wait_for_grade()
             if grade is None:
                 break
             self._state = SORTING
-            self._set_scan(False)
-            self._sort(grade)
-            self._arm_to("scanning")
+            self.set_scan(False)
+            self.sort(grade)
+
+            # Return  back to scan post
+            self._iface.arm_to(self._scan_pose)
 
         self._state = STOPPED
         self.get_logger().info("demo_controller stopped.")
 
     def _wait_for_grade(self) -> GradeResult | None:
+        deadline = (
+            time.monotonic() + self._wait_timeout
+            if self._wait_timeout > 0.0
+            else None
+        )
         while rclpy.ok() and not self._stop.is_set():
             rclpy.spin_once(self, timeout_sec=0.1)
             grade = self._take_grade()
             if grade is not None:
                 return grade
+            if deadline is not None and time.monotonic() > deadline:
+                self.get_logger().warn("Timed out waiting for a grade.")
+                return None
         return None
 
-    def _sort(self, grade: GradeResult) -> bool:
+    def sort(self, grade: GradeResult) -> bool:
+        p = grade.pick_xyz
+        x, y = float(p.x), float(p.y)
+        z = clamp_z(float(p.z), self._tray_z, self._tray_z_tol) + self._pick_z_offset
+        yaw = float(grade.pick_angle_rad)
         sort_pose = f"sort_to_bin_{grade.grade.strip().lower()}"
+
         self.get_logger().info(
-            f"SORTING grade {grade.grade} -> {sort_pose} (hardcoded joints)."
+            f"SORTING grade {grade.grade} -> {sort_pose}: pick=({x:.3f},{y:.3f},{z:.3f})"
+            f" yaw={yaw:.2f} rad, Z offset={self._pick_z_offset:+.3f} m"
         )
 
         steps = [
-            ("open gripper", lambda: self._gripper_to(self._gripper_open, "open")),
-            ("pick", lambda: self._arm_to("pick")),
-            ("close gripper", lambda: self._gripper_to(self._gripper_close, "close")),
-            ("lift", lambda: self._arm_to("lift")),
-            ("sort to bin", lambda: self._arm_to(sort_pose)),
-            ("open gripper", lambda: self._gripper_to(self._gripper_open, "open")),
+            ("open gripper", lambda: self._iface.gripper(self._gripper_open)),
+            ("pre-grasp", lambda: self._go(x, y, z + self._approach, yaw, "pre-grasp")),
+            ("grasp", lambda: self._go(x, y, z + self._grasp_offset, yaw, "grasp")),
+            (
+                "close gripper",
+                lambda: self._iface.gripper_to([self._gripper_close_rad]),
+            ),
+            ("lift", lambda: self._go(x, y, z + self._lift, yaw, "lift")),
+            (
+                f"sort to {sort_pose}",
+                lambda: self._iface.arm_to(sort_pose),
+            ),
+            ("open gripper", lambda: self._iface.gripper(self._gripper_open)),
         ]
 
         for label, action in steps:
@@ -308,7 +341,7 @@ class DemoController(Node):
                 self.get_logger().error(f"Sort aborted at: {label}")
                 return False
 
-        self.get_logger().info(f"Sorted grade {grade.grade} into {sort_pose}.")
+        self.get_logger().info(f"✓ Sorted grade {grade.grade} into {sort_pose}.")
         return True
 
 

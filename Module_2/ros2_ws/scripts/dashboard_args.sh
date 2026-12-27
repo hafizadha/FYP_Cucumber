@@ -6,7 +6,7 @@
 # pins dashboard_public_host to the robot's Ethernet IP so record/live image
 # URLs are reachable from the laptop. Override the host with:
 #
-#   DASHBOARD_PUBLIC_HOST=192.168.50.11 ./run_autonomous.sh
+#   DASHBOARD_PUBLIC_HOST=192.168.50.11 ./run_demo.sh
 #
 # Explicit launch arguments always win over these defaults.
 

@@ -12,7 +12,7 @@ startup (``freeglut: failed to open display``). The cucumber pipeline reads
 depth straight from the Orbbec driver, and the configured MoveIt topics
 (``/camera/depth_registered/points``, ``/head_mount_kinect/...``) do not exist
 here, so the octomap is unused. Disabling it keeps ``/move_action`` available
-for ``arm_home``/``sort_controller`` without needing an X server.
+for ``arm_home``/``demo_controller`` without needing an X server.
 
 ``cocoabot_ws`` stays read-only: only its config/launch packages are read.
 """

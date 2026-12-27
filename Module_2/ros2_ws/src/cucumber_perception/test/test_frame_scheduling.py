@@ -4,34 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from cucumber_perception.color_forward_node import ColorForwardNode
 from cucumber_perception.cucumber_seg_node import CucumberSegNode
-
-
-def test_forward_burst_keeps_only_latest_original_message():
-    publisher = Mock()
-    publisher.get_subscription_count.return_value = 1
-    node = SimpleNamespace(_latest=None, _publisher=publisher)
-    frames = [object() for _ in range(30)]
-    for frame in frames:
-        ColorForwardNode._on_image(node, frame)
-    ColorForwardNode._forward(node)
-    publisher.publish.assert_called_once_with(frames[-1])
-    assert publisher.publish.call_args.args[0] is frames[-1]
-    # A stopped camera must not repeatedly publish its last observation.
-    ColorForwardNode._forward(node)
-    assert publisher.publish.call_count == 1
-
-
-def test_forward_without_subscribers_discards_old_frame():
-    publisher = Mock()
-    publisher.get_subscription_count.return_value = 0
-    node = SimpleNamespace(_latest=object(), _publisher=publisher)
-    ColorForwardNode._forward(node)
-    publisher.publish.assert_not_called()
-    publisher.get_subscription_count.return_value = 1
-    ColorForwardNode._forward(node)
-    publisher.publish.assert_not_called()
 
 
 def test_inference_timer_uses_latest_frame_once():

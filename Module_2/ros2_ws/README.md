@@ -1,6 +1,6 @@
 # Module 2 — How to Run (Week 1–2: camera, perception, analysis/grade)
 
-> On the `optimize` branch, use [OPTIMIZE_ETHERNET.md](OPTIMIZE_ETHERNET.md) for the current Jetson/laptop split, build steps, frame-rate controls, and measurement procedure.
+> The demo runs the full local stack; see [LAPTOP_ETHERNET_SETUP.md](LAPTOP_ETHERNET_SETUP.md) for the browser connection.
 
 
 Everything here lives in `Module_2/ros2_ws`. This workspace only *consumes* the
@@ -42,20 +42,20 @@ Packages: `cucumber_msgs`, `cucumber_perception`, `cucumber_bringup`.
 
 ## 3. Run
 
-### Option A — camera + perception together (recommended)
+### Option A — complete demo (recommended)
 
 ```bash
 cd Module_2/ros2_ws
-ORBBEC_WS=/home/robotic/workspaces/ros2_ws ./run_module1.sh
+ORBBEC_WS=/home/robotic/workspaces/ros2_ws ./run_demo.sh
 ```
 
-`run_module1.sh` kills stale nodes, sources ROS + the Orbbec workspace + this
-workspace, and launches `module1_only.launch.py`.
+`run_demo.sh` starts the complete local stack (sorting and dashboard enabled by default), kills stale nodes, sources ROS + the Orbbec workspace + this
+workspace, and launches `demo.launch.py`.
 
 Any launch argument can be appended, e.g.:
 
 ```bash
-ORBBEC_WS=/home/robotic/workspaces/ros2_ws ./run_module1.sh \
+ORBBEC_WS=/home/robotic/workspaces/ros2_ws ./run_demo.sh \
   camera_name:=camera conf:=0.6 process_rate_hz:=5.0
 ```
 
@@ -251,13 +251,13 @@ geometric intrinsics above.
 
 ```
 Module_2/ros2_ws/
-├── run_module1.sh                     # camera + perception one-shot
+├── run_demo.sh                     # MoveIt demo entry point
 ├── scripts/verify_camera.sh           # topic / TF checks
 └── src/
     ├── cucumber_msgs/                 # 6 custom messages
     ├── cucumber_perception/           # cucumber_seg_node + cucumber_analysis_node
     │                                  #   + stability.py + config + launch
-    └── cucumber_bringup/              # camera.launch.py, module1_only.launch.py
+    └── cucumber_bringup/              # camera.launch.py, demo.launch.py
 ```
 
 Module 1 analysis code (curvature / colour / defects / grading) is reused as an

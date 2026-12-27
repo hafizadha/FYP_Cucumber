@@ -4,7 +4,7 @@
 # Use this for ad-hoc commands on either machine, e.g.:
 #   ./scripts/ros2_eth.sh daemon stop
 #   ./scripts/ros2_eth.sh node list
-#   ./scripts/ros2_eth.sh topic hz /cucumber/inference/image_raw
+#   ./scripts/ros2_eth.sh topic hz /cucumber/vis_frame
 #
 # Without this, a fresh ros2 CLI can create its own CycloneDDS participant with
 # the default (WiFi) interface and appear "disconnected" even when the graph is

@@ -32,18 +32,16 @@ subsystem is up.
 | `src/cucumber_control/cucumber_control/system_ready.py:252-257` | After `timeout_s` still not ready → logs **error** listing missing items (does not crash). |
 | `src/cucumber_control/cucumber_control/system_ready.py:154-163` | `tf2_ros` import fails → warn, disables the TF check (`_require_tf=False`) instead of crashing. |
 | `src/cucumber_control/cucumber_control/system_ready.py:304-314` | `--wait-only` gate: ready → `rc=0`; timeout → error + `rc=1`. |
-| `src/cucumber_control/cucumber_control/sort_controller.py:158-199` | Block on `/cucumber/system_ready`. Timeout → error + FSM aborts to idle. **Fallback:** no publisher on the ready topic for `ready_grace_s` → warn and proceed "ungated" (wait for MoveIt directly). |
+| `src/cucumber_control/cucumber_control/demo_controller.py:158-199` | Block on `/cucumber/system_ready`. Timeout → error + FSM aborts to idle. **Fallback:** no publisher on the ready topic for `ready_grace_s` → warn and proceed "ungated" (wait for MoveIt directly). |
 | `src/cucumber_control/cucumber_control/arm_home.py:136-177` | Same blocking gate; timeout → error, arm does not move. Ungated fallback as above. |
-| `src/cucumber_control/cucumber_control/demo_controller.py:149-186` | Same gate; timeout → error + idle; ungated fallback waits for JTC servers. |
-| `src/cucumber_control/cucumber_control/autonomous_controller.py:155-192` | Same gate; timeout → error + idle; ungated fallback waits for JTC servers. |
 | `src/cucumber_bringup/launch/hardware.launch.py:44-58,128-141` | The servo bridge starts **only if** the readiness gate process exits `rc==0`; otherwise `LogInfo` and the bridge is NOT started. |
-| `src/cucumber_bringup/launch/module1_only.launch.py:210,265` | `arm_home` and `sort_controller` self-gate on readiness before any motion. |
+| `src/cucumber_bringup/launch/demo.launch.py:210,265` | `arm_home` and `demo_controller` self-gate on readiness before any motion. |
 
-Blocking gate with an "ungated" fallback (same shape in `sort_controller`,
-`arm_home`, `demo_controller`, `autonomous_controller`):
+Blocking gate with an "ungated" fallback (same shape in `demo_controller`,
+`arm_home`):
 
 ```python
-# sort_controller.py — _wait_ready()
+# demo_controller.py — _wait_ready()
 while rclpy.ok() and not self._stop.is_set():
     rclpy.spin_once(self, timeout_sec=0.1)
     if self._ready:
@@ -64,9 +62,7 @@ while rclpy.ok() and not self._stop.is_set():
 | Location | Handling |
 |---|---|
 | `src/cucumber_control/cucumber_control/moveit_interface.py:90-103` | `/move_action` or gripper JTC unavailable after timeout → error + `False`. |
-| `src/cucumber_control/cucumber_control/sort_controller.py:261-263` | Servers unavailable → error, controller goes idle (returns from `run`). |
-| `src/cucumber_control/cucumber_control/demo_controller.py:269-274` | Arm/gripper JTC unavailable → error + idle. |
-| `src/cucumber_control/cucumber_control/autonomous_controller.py:293-298` | Arm/gripper JTC unavailable → error + idle. |
+| `src/cucumber_control/cucumber_control/demo_controller.py:261-263` | Servers unavailable → error, controller goes idle (returns from `run`). |
 | `src/cucumber_control/cucumber_control/arm_home.py:182-184` | MoveIt unavailable → error + `False`. |
 | `src/cucumber_control/cucumber_control/arm_home.py:230-232` | Shutdown JTC arm controller unavailable → **fallback** to `move_via_moveit`. |
 | `src/cucumber_control/cucumber_control/arm_home.py:270-272` | Gripper controller unavailable → warn + skip. |
@@ -93,10 +89,6 @@ return True
 | `src/cucumber_control/cucumber_control/arm_home.py:246-261` | JTC arm: rejected / timeout (cancel) / non-SUCCESS → warn + `False`. |
 | `src/cucumber_control/cucumber_control/arm_home.py:286-302` | JTC gripper: rejected / timeout (cancel) / non-SUCCESS → warn + `False`. |
 | `src/cucumber_control/cucumber_control/arm_home.py:264-267` | Unknown gripper pose → warn + `False`. |
-| `src/cucumber_control/cucumber_control/demo_controller.py:206-225` | JTC goal rejected → error + `False`; result timeout → cancel + error; non-SUCCESS code → `False`. |
-| `src/cucumber_control/cucumber_control/autonomous_controller.py:212-231` | Same JTC handling as demo. |
-| `src/cucumber_control/cucumber_control/demo_controller.py:227-230` | Unknown pose → error + `False`. |
-| `src/cucumber_control/cucumber_control/autonomous_controller.py:238-243` | Unknown pose → error + `False`. |
 
 All action sends guard `handle is None or not handle.accepted` before waiting on
 the result, and cancel the goal on result timeout to avoid orphaned execution.
@@ -121,15 +113,11 @@ return code == _MOVEIT_SUCCESS            # error code -> logged, False
 
 | Location | Handling |
 |---|---|
-| `src/cucumber_control/cucumber_control/sort_controller.py:336-342` | Stop requested mid-sort → warn + abort; **any step fails → error `Sort aborted at: <label>`** + return `False` (the FSM then returns to the scan pose). |
-| `src/cucumber_control/cucumber_control/demo_controller.py:317-323` | Stop mid-sort → warn + abort; step failure → error + `False`. |
-| `src/cucumber_control/cucumber_control/autonomous_controller.py:352-358` | Stop mid-sort → warn + abort; step failure → error + `False`. |
-| `src/cucumber_control/cucumber_control/sort_controller.py:287-301` | Grade-wait timeout (`wait_grade_timeout_s`, default 0 = forever) → warn, returns `None` → break FSM → `STOPPED`. |
-| `src/cucumber_control/cucumber_control/autonomous_controller.py:260-268` | IK non-convergence → error + `None`. |
-| `src/cucumber_control/cucumber_control/autonomous_controller.py:332-336` | Any IK failure → error `IK failed; skipping this sort cycle` + `False`. |
+| `src/cucumber_control/cucumber_control/demo_controller.py:336-342` | Stop requested mid-sort → warn + abort; **any step fails → error `Sort aborted at: <label>`** + return `False` (the FSM then returns to the scan pose). |
+| `src/cucumber_control/cucumber_control/demo_controller.py:287-301` | Grade-wait timeout (`wait_grade_timeout_s`, default 0 = forever) → warn, returns `None` → break FSM → `STOPPED`. |
 
 ```python
-# sort_controller.py — sort()
+# demo_controller.py — sort()
 for label, action in steps:
     if self._stop.is_set():
         self.get_logger().warn("Stop requested mid-sort; aborting.")
@@ -149,11 +137,9 @@ grasp. This is the core "no grade result = no motion" rule.
 | `src/cucumber_control/cucumber_control/pose_utils.py:61-84` | `actionable_grade` rejects: `no_grasp` flag, `confidence < floor` (`low_confidence`), unknown grade (`unknown_grade`), zero/non-finite pick (`invalid_pick`). |
 | `src/cucumber_control/cucumber_control/pose_utils.py:49-53` | `is_valid_pick` rejects all-zero / NaN / Inf points (placeholder grasp). |
 | `src/cucumber_control/cucumber_control/pose_utils.py:56-58` | `clamp_z` clamps a noisy pick height to `tray_z ± tol`. |
-| `src/cucumber_control/cucumber_control/sort_controller.py:207-221` | Invalid grade is **consumed** (cleared), warn `Ignoring grade (<reason>); not moving.`, returns `None`. |
-| `src/cucumber_control/cucumber_control/demo_controller.py:247-261` | Unknown grade or low confidence → warn + `None`. |
-| `src/cucumber_control/cucumber_control/autonomous_controller.py:272-285` | Uses `actionable_grade`; invalid → warn + `None`. |
+| `src/cucumber_control/cucumber_control/demo_controller.py:207-221` | Invalid grade is **consumed** (cleared), warn `Ignoring grade (<reason>); not moving.`, returns `None`. |
 
-Note: `sort_controller._on_grade` stores the raw message; validity is checked
+Note: `demo_controller._on_grade` stores the raw message; validity is checked
 only when consumed by `_take_grade`, so a rejected grade cannot re-trigger a
 motion.
 
@@ -243,7 +229,7 @@ except (tf2_ros.LookupException, tf2_ros.ConnectivityException,
 - `:235-260` Background warm-up wrapped in try/except → warn `Analysis warm-up skipped`.
 - `:556-616` `_save_outputs` "never raises": any failure warns and grading continues.
 - `:317-331` `_fresh_grasp` rejects stale depth (`grasp_max_age_s`), wrong frame (`grasp_frame`), and all-zero points.
-- `:664-679` No usable grasp → `pick_xyz = 0`, appends `no_grasp` flag, warns. This is what makes `sort_controller` refuse to move.
+- `:664-679` No usable grasp → `pick_xyz = 0`, appends `no_grasp` flag, warns. This is what makes `demo_controller` refuse to move.
 - `:303-315` `scan_enable` false → resets settle gate and latch cleanly.
 
 ```python
@@ -300,11 +286,9 @@ Third-party or optional packages never abort the whole launch.
 
 - `src/cucumber_bringup/launch/hardware.launch.py:65-80,84-98` — `ros_robot_controller` absent → `LogInfo` to source `cocoabot_ws`; launch continues.
 - `src/cucumber_bringup/launch/hardware.launch.py:103-126` — readiness-gate executable missing → warn, start the bridge immediately.
-- `src/cucumber_bringup/launch/module1_only.launch.py:168-176` — `cocoabot_moveit_config` missing → skip arm bringup, print guidance.
-- `src/cucumber_bringup/launch/module1_only.launch.py:223-231` — `cucumber_control` missing → skip `sort_controller`/`system_ready`.
-- `src/cucumber_bringup/launch/module1_only.launch.py:298-306` — `cucumber_telemetry` missing → skip `dashboard_bridge`.
-- `src/cucumber_bringup/launch/demo.launch.py:97-106` — `cocoabot_moveit_config` missing → skip arm bringup.
-- `src/cucumber_bringup/launch/autonomous.launch.py:91-100` — `cocoabot_moveit_config` missing → skip arm bringup.
+- `src/cucumber_bringup/launch/demo.launch.py:168-176` — `cocoabot_moveit_config` missing → skip arm bringup, print guidance.
+- `src/cucumber_bringup/launch/demo.launch.py:223-231` — `cucumber_control` missing → skip `demo_controller`/`system_ready`.
+- `src/cucumber_bringup/launch/demo.launch.py:298-306` — `cucumber_telemetry` missing → skip `dashboard_bridge`.
 
 ```python
 # hardware.launch.py — _bridge_on_ready() (gate exits non-zero => no bridge)
@@ -315,28 +299,26 @@ if rc == 0:
 return [LogInfo(msg=f"[hardware] readiness gate failed (rc={rc}); "
                     "robot_arm_controller NOT started.")]
 
-# module1_only.launch.py — optional package probe
+# demo.launch.py — optional package probe
 try:
     cocoabot_share = get_package_share_directory("cocoabot_moveit_config")
     arm_available = True
 except Exception:
     arm_available = False
-    print("[module1_only] cocoabot_moveit_config not found; skipping arm bringup.")
+    print("[demo] cocoabot_moveit_config not found; skipping arm bringup.")
 ```
 
 ## 9. Shutdown / signal handling
 
-- `src/cucumber_control/cucumber_control/sort_controller.py:348-360` — `SignalHandlerOptions.NO`, custom SIGINT/SIGTERM set the stop event; `finally` destroys the node.
-- `src/cucumber_control/cucumber_control/demo_controller.py:329-341` — same pattern.
-- `src/cucumber_control/cucumber_control/autonomous_controller.py:364-376` — same pattern.
+- `src/cucumber_control/cucumber_control/demo_controller.py:348-360` — `SignalHandlerOptions.NO`, custom SIGINT/SIGTERM set the stop event; `finally` destroys the node.
 - `src/cucumber_control/cucumber_control/arm_home.py:306-340` — on stop, returns the arm to `stop_pose` and closes the gripper (shutdown motion), then destroys the node.
 - `src/cucumber_control/cucumber_control/system_ready.py:319-337` — signal handler for the long-lived publisher.
 - Perception nodes (`cucumber_seg_node.py:288-300`, `cucumber_depth_node.py:405-417`, `cucumber_analysis_node.py:683-695`) catch `ExternalShutdownException` (ROS 2 external kill) in addition to `KeyboardInterrupt`.
 
 ```python
-# sort_controller.py — main()
+# demo_controller.py — main()
 rclpy.init(signal_handler_options=SignalHandlerOptions.NO)   # own handler
-node = SortController()
+node = DemoController()
 stop = threading.Event()
 for sig in (signal.SIGINT, signal.SIGTERM):
     signal.signal(sig, lambda *_: (stop.set(), node._stop.set()))
@@ -354,7 +336,6 @@ ROS-free helpers are unit-tested and validate their inputs:
 
 - `src/cucumber_control/cucumber_control/pose_utils.py` — `is_valid_pick`, `clamp_z`, `actionable_grade`.
 - `src/cucumber_perception/cucumber_perception/stability.py:30-31` — rejects `required_frames < 1`.
-- `src/cucumber_control/cucumber_control/arm_ik.py:108-158` — `solve_ik` returns `(angles, ok)`; clips joints to `ARM_JOINT_LIMITS` each iteration and reports non-convergence rather than raising.
 - `src/cucumber_telemetry/cucumber_telemetry/records.py` / `thresholds.py` — NaN/Inf/missing-value coercion (see §7).
 
 ```python
@@ -362,19 +343,13 @@ ROS-free helpers are unit-tested and validate their inputs:
 if required_frames < 1:
     raise ValueError("required_frames must be >= 1")
 
-# arm_ik.py — solve_ik() converges or reports failure; never over-travels
-q[variable] += step
-np.clip(q, limits[:, 0], limits[:, 1], out=q)   # clamp to joint limits
-...
-return q, False                                  # ok=False -> caller skips sort
 ```
 
 ## 11. Gaps & observations
 
-1. **No `ERROR` FSM state** — `records.ARM_ERROR` exists but is never used; on repeated `sort()`/MoveIt failures the controllers log and loop back to `SCANNING` with no back-off or retry cap.
+1. **No `ERROR` FSM state** — `records.ARM_ERROR` exists but is never used; on repeated `sort()`/MoveIt failures the controller logs and loop back to `SCANNING` with no back-off or retry cap.
 2. **No global fault topic** — failures live only in logs; `dashboard_bridge` exposes just `/health` (records/clients/arm status), no error aggregation.
 3. **`system_ready` never retracts** — it latches `true` and does not publish `false` if a subsystem dies after startup.
 4. **Broad `except Exception`** (`# noqa: BLE001`) is used widely — robust but can mask bugs; several paths log only once to avoid log spam.
-5. **Duplicated FSM logic** across `sort_controller` / `demo_controller` / `autonomous_controller` means error handling must be maintained in three places.
-6. **Controller callbacks store raw grades** in `_on_grade`; validation happens only at consumption.
-7. **`thresholds.render_config`** silently ignores keys not found in the file (no "key not applied" warning).
+5. **Controller callbacks store raw grades** in `_on_grade`; validation happens only at consumption.
+6. **`thresholds.render_config`** silently ignores keys not found in the file (no "key not applied" warning).

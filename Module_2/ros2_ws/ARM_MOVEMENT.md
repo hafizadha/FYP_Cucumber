@@ -1,9 +1,7 @@
-# Arm Movement — Depth → XYZ → `sort_controller` → MoveIt
+# Arm Movement — Depth → XYZ → `demo_controller` → MoveIt
 
 > Scope: the **grade → grasp → sort** path only.
-> This document deliberately excludes `autonomous_controller` (numeric IK) and
-> `demo_controller` (hardcoded joints). It documents the MoveIt path:
-> `sort_controller` + `moveit_interface`.
+> The MoveIt path uses `demo_controller` + `moveit_interface`.
 
 Companion documents: `ARCHITECTURE.md` (whole system), `README.md`
 (build/run), `ERROR_HANDLING.md`.
@@ -28,7 +26,7 @@ cucumber_analysis_node
 GradeResult  (/cucumber/grade_result)
    │
    ▼
-sort_controller
+demo_controller
    │  safety gate → pick/pre-grasp/lift poses → named bin joint poses
    ▼
 moveit_interface
@@ -45,7 +43,7 @@ The single most important invariant:
 > **No valid `GradeResult` = no arm motion.**
 
 Perception only publishes a `pick_xyz` when it has a fresh, settled, base-frame
-3D point. `sort_controller` re-checks the grade before moving.
+3D point. `demo_controller` re-checks the grade before moving.
 
 ---
 
@@ -265,9 +263,9 @@ string[] flags               # no_grasp | low_confidence | incomplete_analysis
 
 ---
 
-## 3. `sort_controller` — how the arm is driven
+## 3. `demo_controller` — how the arm is driven
 
-File: `cucumber_control/cucumber_control/sort_controller.py`
+File: `cucumber_control/cucumber_control/demo_controller.py`
 
 ### 3.1 State machine
 
@@ -320,7 +318,7 @@ yaw  = pick_angle_rad
 sort_pose = "sort_to_bin_" + grade.lower()
 ```
 
-Default parameters (`config/sort.yaml`):
+Default parameters (`config/demo.yaml`):
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -388,7 +386,7 @@ While SORTING the controller publishes:
 The segmentation and analysis nodes idle/reset their settle state, preventing
 the moving arm (or the same cucumber) from producing another grade mid-sort.
 On the next SCANNING cycle it publishes `true` again
-(`sort_controller.py:223-227`).
+(`demo_controller.py:223-227`).
 
 ---
 
@@ -418,7 +416,7 @@ arrives, so the node must not be in another executor.
 
 ### 4.2 `plan_to_pose` — Cartesian IK
 
-`sort_controller._go()` builds a `PoseStamped` in `base_link`, then calls:
+`demo_controller._go()` builds a `PoseStamped` in `base_link`, then calls:
 
 ```python
 iface.plan_to_pose(
@@ -464,7 +462,7 @@ oc.absolute_z_axis_tolerance = 0.1 rad
 
 So the TCP must arrive within **1 cm** of the target point and within **0.1
 rad** of the downward, yaw-aligned orientation. If IK/planning fails, the call
-returns `False` and `sort_controller` aborts the sort sequence.
+returns `False` and `demo_controller` aborts the sort sequence.
 
 ### 4.3 `arm_to` — named joint poses
 
@@ -512,7 +510,7 @@ GRIPPER_POSES = {
 `gripper_to(values)` builds a single-point `JointTrajectory` with
 `time_from_start = 1.0 s` and waits for `SUCCESSFUL`
 (`moveit_interface.py:218-251`). The grasp closure is not the named `"close"`
-state — `sort_controller` uses an explicit `gripper_close_rad` (default `0.3`)
+state — `demo_controller` uses an explicit `gripper_close_rad` (default `0.3`)
 so it can be tuned to the cucumber diameter. `left_gripper_joint` is a URDF
 `<mimic>` of the right, so only `right_gripper_joint` is commanded.
 
@@ -537,7 +535,7 @@ executes through its own controller (`arm_group_controller`).
 ## 5. Full chain to the physical arm
 
 ```
-sort_controller
+demo_controller
   │  MoveGroup action (/move_action)             arm poses
   │  FollowJointTrajectory action                gripper
   ▼
@@ -575,38 +573,38 @@ Notes:
 Preferred one-shot script:
 
 ```bash
-./run_module1.sh with_sort:=true
+./run_demo.sh with_sort:=true
 ```
 
 Add hardware:
 
 ```bash
-./run_module1.sh with_sort:=true hardware:=true
+./run_demo.sh with_sort:=true hardware:=true
 ```
 
 Useful launch overrides:
 
 ```bash
-./run_module1.sh with_sort:=true \
+./run_demo.sh with_sort:=true \
   sort_confidence_floor:=0.6 \
   sort_approach_height_m:=0.10 \
   sort_lift_height_m:=0.12
 ```
 
-What `module1_only.launch.py` starts when `with_sort:=true`:
+What `demo.launch.py` starts when `with_sort:=true`:
 
 1. Orbbec camera (`camera.launch.py`)
 2. Perception: seg + analysis + depth (`perception.launch.py`)
 3. Cocoabot arm + MoveIt (`cocoabot_moveit_config/demo.launch.py`)
 4. `arm_home` (unless disabled)
-5. `sort_controller` with `config/sort.yaml` + launch overrides
+5. `demo_controller` with `config/demo.yaml` + launch overrides
 6. `system_ready` gate
 7. Optional `hardware.launch.py`
 
-Standalone `sort_controller` (MoveIt and perception already running):
+Standalone `demo_controller` (MoveIt and perception already running):
 
 ```bash
-ros2 launch cucumber_control sort_demo.launch.py
+ros2 launch cucumber_control demo_controller.launch.py
 ```
 
 ---
@@ -668,10 +666,10 @@ ros2 topic echo /joint_states
 | `no_grasp` with camera frame in depth result | TF `camera_color_optical_frame → base_link` failed | `ros2 run tf2_ros tf2_echo base_link camera_color_optical_frame` |
 | depth result exists but frame is wrong | `fallback_to_camera_frame` published camera frame; analysis rejects it | TF / `target_frame`, `grasp_frame` |
 | low confidence rejection | grade confidence < floor | lower `confidence_floor` or improve lighting/conf |
-| arm approaches at wrong height | `tray_z` / `tray_z_tol_m` do not match the real tray | measure tray `Z` in `base_link`, adjust `sort.yaml` |
+| arm approaches at wrong height | `tray_z` / `tray_z_tol_m` do not match the real tray | measure tray `Z` in `base_link`, adjust `demo.yaml` |
 | MoveIt fails at grasp | target unreachable / orientation infeasible | `/move_action` logs, `pos_tol_m`, `ang_tol_rad`, target point |
 | gripper closes on air | `gripper_close_rad` too small | increase toward cucumber diameter |
-| arm does not move at all | `system_ready`, MoveIt, or JTC not available | `sort_controller` startup logs |
+| arm does not move at all | `system_ready`, MoveIt, or JTC not available | `demo_controller` startup logs |
 
 ### 8.3 Verify the depth math independently
 
@@ -693,30 +691,10 @@ not correspond and the X/Y back-projection will be wrong.
 | `cucumber_perception/cucumber_seg_node.py` | detection, cleaned mask, ROI, pixel centroid |
 | `cucumber_perception/cucumber_depth_node.py` | median depth, back-projection, TF, tilt, `Depth3DResult` |
 | `cucumber_perception/cucumber_analysis_node.py` | stability gate, grade, grasp fusion, `GradeResult` |
-| `cucumber_control/sort_controller.py` | FSM, safety gate, pre-grasp/grasp/lift/bin sequence |
+| `cucumber_control/demo_controller.py` | FSM, safety gate, pre-grasp/grasp/lift/bin sequence |
 | `cucumber_control/moveit_interface.py` | MoveGroup pose/joint planning, gripper JTC, named poses |
 | `cucumber_control/pose_utils.py` | actionability gate, `clamp_z`, gripper-down quaternion |
-| `cucumber_control/config/sort.yaml` | all sort/height/tolerance parameters |
+| `cucumber_control/config/demo.yaml` | all sort/height/tolerance parameters |
 | `cucumber_perception/config/perception.yaml` | depth/TF/grasp freshness parameters |
-| `cucumber_bringup/launch/module1_only.launch.py` | wires camera + perception + arm + sort |
+| `cucumber_bringup/launch/demo.launch.py` | wires camera + perception + arm + sort |
 | `cucumber_bringup/launch/hardware.launch.py` | joint-state → bus-servo bridge |
-
-## Autonomous fingertip target
-
-The autonomous controller aims the midpoint between the open finger ends at
-`GradeResult.pick_xyz`. It first places that point `approach_offset_z` above
-the target, then reaches the target and closes the fingers. Both positions use
-the same point, attached to `link_5`, independently of `tcp_joint`.
-
-`left_fingertip_xyz` and `right_fingertip_xyz` in `cucumber_control/config/autonomous.yaml`
-are metre coordinates in the respective finger links. Their initial values
-come from the centres of the CAD meshes' endmost 3 mm regions. They are estimates,
-not physical measurements. The midpoint is calculated at the configured
-`gripper_open` angle when the node starts; restart the node after calibration.
-Logs show that point in `link_5` and each target in `base_link`.
-
-Confirm fingertip placement and clearance on the real robot before relying on
-these estimates. Closing moves the fingertips relative to the arm; the controller
-does not compensate during closure. This change does not widen the gripper or
-add orientation or collision planning. Other IK callers keep the original TCP
-target unless they explicitly supply `grasp_point_link5`.

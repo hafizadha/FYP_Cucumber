@@ -35,7 +35,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("vis_rate_hz", default_value="5.0"),
         DeclareLaunchArgument(
             "defect_model_idle_unload_s", default_value="30.0",
-            description="0 keeps the defect model resident (use on the laptop).",
+            description="0 keeps the defect model resident.",
         ),
         DeclareLaunchArgument(
             "publish_vis", default_value="false",
@@ -43,10 +43,7 @@ def generate_launch_description() -> LaunchDescription:
         ),
         DeclareLaunchArgument(
             "run_seg", default_value="true",
-            description=(
-                "Run the YOLO segmentation node. Set false on the robot when "
-                "the seg node runs on the laptop instead."
-            ),
+            description="Run the YOLO segmentation node.",
         ),
         DeclareLaunchArgument(
             "run_analysis", default_value="true",
