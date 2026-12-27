@@ -42,54 +42,29 @@ class CucumberAnalysisNode(Node):
     def __init__(self) -> None:
         super().__init__("cucumber_analysis_node")
 
-        self.declare_parameter("detections_topic", "/cucumber/detections")
-        self.declare_parameter("depth_result_topic", "/cucumber/depth_result")
-        # A depth result older than this (s) is treated as stale => no grasp.
-        self.declare_parameter("grasp_max_age_s", 0.5)
-        # Only attach a grasp when the depth point is in this arm frame; a
-        # camera-frame fallback point must never be sent as pick_xyz.
-        self.declare_parameter("grasp_frame", "base_link")
-        self.declare_parameter("scan_enable_topic", "/cucumber/scan_enable")
-        self.declare_parameter("settle_frames", 5)
-        self.declare_parameter("settle_eps_centroid_px", 5.0)
-        self.declare_parameter("settle_eps_area_frac", 0.05)
-        self.declare_parameter("settle_timeout_s", 3.0)
-        # A single missed frame must NOT reset the settle counter: the seg node
-        # only publishes when it detects something, and YOLO inference on the
-        # Orin runs well below its 10 Hz target (~0.3-0.5 s between detections),
-        # so a too-tight threshold here means the counter resets forever and no
-        # grade is ever produced. Keep this safely above the inference period.
-        self.declare_parameter("detection_lost_s", 0.8)
-        self.declare_parameter("rearm_gap_s", 1.0)
-        self.declare_parameter("load_defect_model", True)
-        # Warm the heavy analysis up in a background thread at startup (Numba/
-        # skan JIT ~13 s on first call, plus the defect model). Without this the
-        # first grade blocks the executor for tens of seconds.
-        self.declare_parameter("warm_up", True)
-        self.declare_parameter("timer_rate_hz", 10.0)
-        self.declare_parameter("save_output_images", True)
-        self.declare_parameter("output_dir", "")
-
-        self._detections_topic = self.get_parameter("detections_topic").value
-        self._depth_result_topic = self.get_parameter("depth_result_topic").value
-        self._grasp_max_age_s = float(self.get_parameter("grasp_max_age_s").value)
-        self._grasp_frame = str(self.get_parameter("grasp_frame").value)
-        self._scan_enable_topic = self.get_parameter("scan_enable_topic").value
-        settle_frames = int(self.get_parameter("settle_frames").value)
-        eps_centroid = float(self.get_parameter("settle_eps_centroid_px").value)
-        eps_area = float(self.get_parameter("settle_eps_area_frac").value)
-        timeout_s = float(self.get_parameter("settle_timeout_s").value)
-        self._detection_lost_s = float(self.get_parameter("detection_lost_s").value)
-        self._rearm_gap_s = float(self.get_parameter("rearm_gap_s").value)
-        load_defect_model = bool(self.get_parameter("load_defect_model").value)
-        self._warm_up_enabled = bool(self.get_parameter("warm_up").value)
-        timer_rate = float(self.get_parameter("timer_rate_hz").value)
+        declare = self.declare_parameter
+        self._detections_topic = declare("detections_topic", "/cucumber/detections").value
+        self._depth_result_topic = declare("depth_result_topic", "/cucumber/depth_result").value
+        # Never send stale or camera-frame points as robot grasp targets.
+        self._grasp_max_age_s = float(declare("grasp_max_age_s", 0.5).value)
+        self._grasp_frame = str(declare("grasp_frame", "base_link").value)
+        self._scan_enable_topic = declare("scan_enable_topic", "/cucumber/scan_enable").value
+        settle_frames = int(declare("settle_frames", 5).value)
+        eps_centroid = float(declare("settle_eps_centroid_px", 5.0).value)
+        eps_area = float(declare("settle_eps_area_frac", 0.05).value)
+        timeout_s = float(declare("settle_timeout_s", 3.0).value)
+        # Allow gaps between YOLO detections without resetting the settle counter.
+        self._detection_lost_s = float(declare("detection_lost_s", 0.8).value)
+        self._rearm_gap_s = float(declare("rearm_gap_s", 1.0).value)
+        load_defect_model = bool(declare("load_defect_model", True).value)
+        self._warm_up_enabled = bool(declare("warm_up", True).value)
+        timer_rate = float(declare("timer_rate_hz", 10.0).value)
         if timer_rate <= 0.0:
             timer_rate = 10.0
 
         # Inspection output (grade-analysis images for review)
-        self._save_images = bool(self.get_parameter("save_output_images").value)
-        out_dir = str(self.get_parameter("output_dir").value).strip()
+        self._save_images = bool(declare("save_output_images", True).value)
+        out_dir = str(declare("output_dir", "").value).strip()
         if out_dir:
             self._output_dir = Path(out_dir).expanduser()
         else:
@@ -109,15 +84,10 @@ class CucumberAnalysisNode(Node):
             timeout_s=timeout_s,
         )
 
-        # Module 1 analysis library (imported, not copied)
-        # Imported lazily/fault-tolerantly: curvature needs scikit-image, defects
-        # need supervision. When a dependency is missing the node still runs and
-        # simply reports that criterion as UNKNOWN (grading adds the
-        # incomplete_analysis flag) instead of crashing at startup.
+        # Missing optional Module 1 dependencies produce UNKNOWN criteria.
         ensure_module1_on_path()
 
-        # Headless-safe plotting for saved curvature summaries (must precede
-        # the curvature_analysis import, which pulls in matplotlib.pyplot).
+        # Set the headless plotting backend before importing curvature_analysis.
         try:
             import matplotlib
 
@@ -171,12 +141,10 @@ class CucumberAnalysisNode(Node):
         self._sub = self.create_subscription(
             CucumberDetection, self._detections_topic, self.on_detection, 10
         )
-        # Grasp source: the depth node's base-frame 3D point (Week 3).
         self._depth_sub = self.create_subscription(
             Depth3DResult, self._depth_result_topic, self._on_depth_result, 10
         )
-        # Mirror the sort latch so in-flight detections can't trigger a grade
-        # while the arm is sorting (belt-and-braces with the seg-node latch).
+        # Ignore detections while the arm is sorting.
         self._scan_sub = self.create_subscription(
             Bool, self._scan_enable_topic, self.on_scan_enable, 10
         )
@@ -198,8 +166,7 @@ class CucumberAnalysisNode(Node):
                 f"Saving grade-analysis images to: {self._output_dir}"
             )
 
-        # Warm the heavy analysis in the background so the first real grade is
-        # not stalled by Numba/skan JIT (or the defect model) inside the callback.
+        # Warm up off the executor thread to avoid stalling the first grade.
         if self._warm_up_enabled:
             threading.Thread(target=self._warm_up, daemon=True).start()
 
@@ -282,12 +249,9 @@ class CucumberAnalysisNode(Node):
     def _fresh_grasp(self) -> dict | None:
         """Latest depth result if it is recent enough to be the grasp target."""
         d = self._last_depth
-        if d is None:
+        if d is None or (time.monotonic() - d["t"]) > self._grasp_max_age_s:
             return None
-        if (time.monotonic() - d["t"]) > self._grasp_max_age_s:
-            return None
-        # The point must be in the arm frame — a camera-frame fallback point
-        # would otherwise be sent as pick_xyz and drive the arm to a wrong place.
+        # Only accept a point in the arm frame.
         if self._grasp_frame and d["frame"] != self._grasp_frame:
             return None
         # Guard against an all-zero (unresolved) base-frame point.
@@ -320,10 +284,8 @@ class CucumberAnalysisNode(Node):
         """
         if self._defect_model is not None:
             return self._defect_model
-        if not self._load_defect_model:
-            return None
-        if not self._defect_lock.acquire(blocking=False):
-            return None  # background warm-up is loading it
+        if not self._load_defect_model or not self._defect_lock.acquire(blocking=False):
+            return None  # disabled or background warm-up is loading it
         try:
             if self._defect_model is not None:
                 return self._defect_model
@@ -372,7 +334,6 @@ class CucumberAnalysisNode(Node):
         w, h = int(msg.image_width), int(msg.image_height)
         if w <= 0 or h <= 0:
             return None
-
         area = int(msg.mask_area)
         if area <= 0:
             return None
@@ -433,8 +394,7 @@ class CucumberAnalysisNode(Node):
             except ValueError as exc:
                 self.get_logger().warn(f"Colour analysis rejected: {exc}")
 
-        # Module 1 analyze_defects() scoring logic is unchanged; include_vis only
-        # attaches the annotated render so the defect overlay can be saved.
+        # Request the defect render only when saving inspection images.
         defect_vis = None
         defect_model = self._ensure_defect_model()
         if defect_model is not None:
@@ -452,10 +412,7 @@ class CucumberAnalysisNode(Node):
 
         grade, flags = self._assign_grade(curvature_category, color_grade, defect_category, conf)
 
-        # Write the inspection images *before* publishing GradeResult: the
-        # dashboard bridge reads Module_2/output/grading/<id>/*.png as soon as
-        # it sees the grade, so publishing first races the file writes and the
-        # record ends up with only roi.png (or no image at all).
+        # Save images before publishing the grade to prevent dashboard races.
         self._save_outputs(
             instance_id=msg.instance_id,
             roi_bgra=roi_bgra,
@@ -479,12 +436,8 @@ class CucumberAnalysisNode(Node):
         )
 
         self._publish_curvature(header, msg.instance_id, curvature_ratio, spine_length, curvature_category)
-        self._publish_colour(
-            header, msg.instance_id, yellow_pct, green_pct, glare_pct, color_grade
-        )
-        self._publish_defect(
-            header, msg.instance_id, rot_pct, scar_pct, defect_category
-        )
+        self._publish_colour(header, msg.instance_id, yellow_pct, green_pct, glare_pct, color_grade)
+        self._publish_defect(header, msg.instance_id, rot_pct, scar_pct, defect_category)
         self._publish_grade(header, msg.instance_id, grade, conf, flags)
 
         self.get_logger().info(
@@ -516,21 +469,12 @@ class CucumberAnalysisNode(Node):
             cv2.imwrite(str(out_dir / "roi.png"), roi_bgra)
 
             curv_metrics = fields["curv_metrics"]
-            if (
-                curv_metrics is not None
-                and self._plot_curvature_summary is not None
-            ):
+            if curv_metrics is not None and self._plot_curvature_summary is not None:
                 try:
                     import matplotlib.pyplot as plt
 
-                    fig = self._plot_curvature_summary(
-                        curv_metrics, original=roi_masked_bgr
-                    )
-                    fig.savefig(
-                        str(out_dir / "curvature.png"),
-                        dpi=150,
-                        bbox_inches="tight",
-                    )
+                    fig = self._plot_curvature_summary(curv_metrics, original=roi_masked_bgr)
+                    fig.savefig(str(out_dir / "curvature.png"), dpi=150, bbox_inches="tight")
                     plt.close(fig)
                 except Exception as exc:  # noqa: BLE001
                     self.get_logger().warn(
@@ -542,22 +486,15 @@ class CucumberAnalysisNode(Node):
                     overlay = self._color_overlay(np.ascontiguousarray(roi_bgra))
                     overlay_bgra = cv2.cvtColor(overlay, cv2.COLOR_BGR2BGRA)
                     overlay_bgra[:, :, 3] = alpha
-                    cv2.imwrite(
-                        str(out_dir / "colour_zones.png"), overlay_bgra
-                    )
+                    cv2.imwrite(str(out_dir / "colour_zones.png"), overlay_bgra)
                 except Exception as exc:  # noqa: BLE001
                     self.get_logger().warn(f"Colour overlay save failed: {exc}")
 
             defect_vis = fields["defect_vis"]
             if defect_vis is not None:
-                defect_bgra = cv2.cvtColor(
-                    np.asarray(defect_vis), cv2.COLOR_BGR2BGRA
-                )
+                defect_bgra = cv2.cvtColor(np.asarray(defect_vis), cv2.COLOR_BGR2BGRA)
                 defect_bgra[:, :, 3] = alpha
                 cv2.imwrite(str(out_dir / "defects.png"), defect_bgra)
-
-            def _fmt(v):
-                return "nan" if isinstance(v, float) and math.isnan(v) else v
 
             lines = [
                 f"instance_id: {instance_id}",
@@ -566,15 +503,15 @@ class CucumberAnalysisNode(Node):
                 f"flags: {', '.join(fields['flags']) or '-'}",
                 "",
                 f"curvature_category: {fields['curv_cat']}",
-                f"curvature_ratio: {_fmt(fields['curv_ratio'])}",
-                f"spine_length_px: {_fmt(fields['spine_len'])}",
+                f"curvature_ratio: {fields['curv_ratio']}",
+                f"spine_length_px: {fields['spine_len']}",
                 f"colour_grade: {fields['color_grade']}",
-                f"green_pct: {_fmt(fields['green_pct'])}",
-                f"yellow_pct: {_fmt(fields['yellow_pct'])}",
-                f"glare_pct: {_fmt(fields['glare_pct'])}",
+                f"green_pct: {fields['green_pct']}",
+                f"yellow_pct: {fields['yellow_pct']}",
+                f"glare_pct: {fields['glare_pct']}",
                 f"defects_category: {fields['defects_cat']}",
-                f"rot_pct: {_fmt(fields['rot_pct'])}",
-                f"scar_pct: {_fmt(fields['scar_pct'])}",
+                f"rot_pct: {fields['rot_pct']}",
+                f"scar_pct: {fields['scar_pct']}",
             ]
             (out_dir / "summary.txt").write_text("\n".join(lines) + "\n")
 
@@ -585,43 +522,30 @@ class CucumberAnalysisNode(Node):
     # Publishing
 
     def _publish_curvature(self, header, instance_id, ratio, spine_len, category):
-        out = CurvatureResult()
-        out.header = header
-        out.instance_id = instance_id
-        out.ratio = float(ratio)
-        out.spine_length_px = float(spine_len)
-        out.category = category
-        self._curv_pub.publish(out)
+        self._curv_pub.publish(CurvatureResult(
+            header=header, instance_id=instance_id, ratio=float(ratio),
+            spine_length_px=float(spine_len), category=category,
+        ))
 
     def _publish_colour(self, header, instance_id, yellow, green, glare, grade):
-        out = ColourResult()
-        out.header = header
-        out.instance_id = instance_id
-        out.yellow_pct = float(yellow)
-        out.green_pct = float(green)
-        out.glare_pct = float(glare)
-        out.grade = grade
-        self._color_pub.publish(out)
+        self._color_pub.publish(ColourResult(
+            header=header, instance_id=instance_id, yellow_pct=float(yellow),
+            green_pct=float(green), glare_pct=float(glare), grade=grade,
+        ))
 
     def _publish_defect(self, header, instance_id, rot, scar, category):
-        out = DefectResult()
-        out.header = header
-        out.instance_id = instance_id
-        out.rot_present = bool(rot == rot and rot > 0.0)
-        out.rot_pct = float(rot)
-        out.scar_pct = float(scar)
-        out.category = category
-        self._defect_pub.publish(out)
+        self._defect_pub.publish(DefectResult(
+            header=header, instance_id=instance_id, rot_present=bool(rot == rot and rot > 0.0),
+            rot_pct=float(rot), scar_pct=float(scar), category=category,
+        ))
 
     def _publish_grade(self, header, instance_id, grade, conf, flags):
-        out = GradeResult()
-        out.header = header
-        out.instance_id = instance_id
-        out.grade = grade
-        out.confidence = float(conf)
-        out.flags = list(flags)
+        out = GradeResult(
+            header=header, instance_id=instance_id, grade=grade,
+            confidence=float(conf), flags=list(flags),
+        )
 
-        # Grasp target from the depth node's base-frame 3D point (Week 3).
+        # Grasp target from the depth node's base-frame point.
         grasp = self._fresh_grasp()
         if grasp is not None:
             out.pick_xyz.x = float(grasp["x"])
