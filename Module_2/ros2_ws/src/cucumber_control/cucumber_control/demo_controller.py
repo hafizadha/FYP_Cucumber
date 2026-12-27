@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""demo_controller — owns the grade -> sort loop (PLAN.md Week 3).
+"""demo_controller — owns the grade -> sort loop.
 
 State machine::
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Bring up the Orbbec Astra/Gemini camera driver (PLAN.md Week 1).
+Bring up the Orbbec Astra/Gemini camera driver.
 
 Wraps a copy of ``orbbec_camera``'s ``gemini.launch.xml`` and exposes the
 arguments that matter for the grading pipeline. The copy adds ``respawn="true"``

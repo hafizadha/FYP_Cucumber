@@ -6,7 +6,7 @@
 
 /cucumber_seg_node:
   ros__parameters:
-    # Input: orbbec gemini colour stream (see PLAN.md topic contract).
+    # Input: orbbec gemini colour stream.
     color_topic: /camera/color/image_raw
 
     # Empty => resolve models/cuke_seg.pt via Module_1/config.yaml.
@@ -19,7 +19,7 @@
     iou: 0.7
     retina_masks: true
 
-    # Detection cadence (PLAN.md stability gate ~10 fps).
+    # Detection cadence (~10 fps).
     process_rate_hz: 10.0
 
     # "" => auto (CUDA if available, else CPU).

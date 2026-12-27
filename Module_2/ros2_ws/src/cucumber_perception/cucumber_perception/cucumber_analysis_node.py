@@ -312,7 +312,7 @@ class CucumberAnalysisNode(Node):
         gap = now - self.last_detection
 
         if not self._latched and self.gate.tracking and gap > self._detection_lost_s:
-            # Detection lost while settling → counter resets (PLAN.md).
+            # Detection lost while settling → counter resets.
             self.gate.reset()
             self.get_logger().debug("Detection lost; settle counter reset.")
 

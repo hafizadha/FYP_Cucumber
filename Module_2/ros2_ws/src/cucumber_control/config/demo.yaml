@@ -1,4 +1,4 @@
-# demo_controller — grade -> sort FSM (PLAN.md Week 3).
+# demo_controller — grade -> sort FSM.
 # Override any value on the command line:
 #   ros2 run cucumber_control demo_controller --ros-args -p approach_height_m:=0.10
 /demo_controller:
