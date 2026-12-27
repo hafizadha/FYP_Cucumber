@@ -66,9 +66,6 @@ class CucumberAnalysisNode(Node):
         # skan JIT ~13 s on first call, plus the defect model). Without this the
         # first grade blocks the executor for tens of seconds.
         self.declare_parameter("warm_up", True)
-        # Free the defect model (and its torch/CUDA memory) after this many
-        # seconds without a grade. 0.0 = keep it resident.
-        self.declare_parameter("defect_model_idle_unload_s", 30.0)
         self.declare_parameter("timer_rate_hz", 10.0)
         self.declare_parameter("save_output_images", True)
         self.declare_parameter("output_dir", "")
@@ -86,9 +83,6 @@ class CucumberAnalysisNode(Node):
         self._rearm_gap_s = float(self.get_parameter("rearm_gap_s").value)
         load_defect_model = bool(self.get_parameter("load_defect_model").value)
         self._warm_up_enabled = bool(self.get_parameter("warm_up").value)
-        self._defect_model_idle_unload_s = float(
-            self.get_parameter("defect_model_idle_unload_s").value
-        )
         timer_rate = float(self.get_parameter("timer_rate_hz").value)
         if timer_rate <= 0.0:
             timer_rate = 10.0
@@ -146,18 +140,12 @@ class CucumberAnalysisNode(Node):
                 "Module 1 grading.py could not be imported; check Module_1/."
             )
 
-        # Defect stack (supervision + ultralytics + torch, ~700 MB resident) is
-        # imported and loaded lazily on the first grade, then unloaded on idle.
+        # Load the defect stack during warm-up or on first use, and keep it resident.
         self._load_defect_model = load_defect_model
         self._analyze_defects = None
         self._defect_model = None
         self._defect_model_loader = None
-        self._defect_model_last_used = 0.0
         self._defect_lock = threading.Lock()
-        if load_defect_model:
-            self.get_logger().info(
-                "Defect stack will import + load lazily on the first grade."
-            )
 
         # State
         self._latched = False
@@ -321,8 +309,6 @@ class CucumberAnalysisNode(Node):
             self.gate.reset()
             self.get_logger().info("Re-armed; waiting for the next cucumber.")
 
-        self._maybe_unload_defect_model(now)
-
     # Defect model lifecycle
 
     def _ensure_defect_model(self):
@@ -356,7 +342,6 @@ class CucumberAnalysisNode(Node):
                 return None
             try:
                 self._defect_model = self._defect_model_loader()
-                self._defect_model_last_used = time.monotonic()
                 self.get_logger().info("Defect segmentation model loaded.")
             except Exception as exc:  # noqa: BLE001
                 self.get_logger().warn(
@@ -366,35 +351,6 @@ class CucumberAnalysisNode(Node):
             return self._defect_model
         finally:
             self._defect_lock.release()
-
-    def _maybe_unload_defect_model(self, now: float) -> None:
-        if not self._defect_lock.acquire(blocking=False):
-            return  # busy (warm-up / first grade)
-        unloaded = False
-        try:
-            if (
-                self._defect_model is not None
-                and self._defect_model_idle_unload_s > 0.0
-                and (now - self._defect_model_last_used)
-                > self._defect_model_idle_unload_s
-            ):
-                self._defect_model = None
-                unloaded = True
-        finally:
-            self._defect_lock.release()
-        if not unloaded:
-            return
-        try:
-            import torch
-
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
-        except Exception:  # noqa: BLE001
-            pass
-        self.get_logger().info(
-            "Defect model unloaded after idle "
-            f"({self._defect_model_idle_unload_s:.0f}s); memory freed."
-        )
 
     # Helpers
 
@@ -490,7 +446,6 @@ class CucumberAnalysisNode(Node):
             rot_pct = float(defects["rot_pct"])
             scar_pct = float(defects["scar_pct"])
             defect_vis = defects.get("vis") if defect_category != "NONE" else None
-            self._defect_model_last_used = time.monotonic()
         else:
             defect_category = "UNKNOWN"
             rot_pct = scar_pct = math.nan

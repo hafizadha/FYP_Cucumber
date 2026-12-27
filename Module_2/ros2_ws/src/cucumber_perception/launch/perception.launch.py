@@ -34,10 +34,6 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("device", default_value=""),
         DeclareLaunchArgument("vis_rate_hz", default_value="5.0"),
         DeclareLaunchArgument(
-            "defect_model_idle_unload_s", default_value="30.0",
-            description="0 keeps the defect model resident.",
-        ),
-        DeclareLaunchArgument(
             "publish_vis", default_value="false",
             description="Publish annotated /cucumber/vis_frame (needed by the dashboard live feed).",
         ),
@@ -126,9 +122,6 @@ def generate_launch_description() -> LaunchDescription:
                 ),
                 "save_output_images": ParameterValue(
                     LaunchConfiguration("save_output_images"), value_type=bool
-                ),
-                "defect_model_idle_unload_s": ParameterValue(
-                    LaunchConfiguration("defect_model_idle_unload_s"), value_type=float
                 ),
                 "output_dir": ParameterValue(
                     LaunchConfiguration("output_dir"), value_type=str

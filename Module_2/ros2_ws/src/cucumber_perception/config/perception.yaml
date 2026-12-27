@@ -75,11 +75,8 @@
     # background thread at startup so the first grade is not stalled.
     warm_up: true
 
-    # Load Module 1's defect segmentation model (rot/scars) lazily on first grade.
+    # Load Module 1's defect segmentation model (rot/scars) and keep it resident.
     load_defect_model: true
-    # Free the defect model + torch/CUDA memory after this idle period (s).
-    # 0.0 = keep resident.
-    defect_model_idle_unload_s: 30.0
 
     # Timer rate for detection-loss / re-arm bookkeeping.
     timer_rate_hz: 10.0
