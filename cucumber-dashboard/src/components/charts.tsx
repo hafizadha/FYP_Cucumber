@@ -188,68 +188,6 @@ export function StackedBars({
   )
 }
 
-export interface ColumnPoint {
-  label: string
-  value: number
-}
-
-export function ColumnChart({
-  data,
-  color = 'var(--color-accent)',
-  height = 160,
-  emptyLabel = 'No data for this range',
-}: {
-  data: ColumnPoint[]
-  color?: string
-  height?: number
-  emptyLabel?: string
-}) {
-  const max = Math.max(1, ...data.map((point) => point.value))
-  if (data.every((point) => point.value === 0)) {
-    return (
-      <div
-        className="flex items-center justify-center text-xs text-faint"
-        style={{ height }}
-      >
-        {emptyLabel}
-      </div>
-    )
-  }
-
-  return (
-    <div>
-      <div className="flex items-end gap-1.5" style={{ height }}>
-        {data.map((point) => (
-          <div
-            key={point.label}
-            className="group flex h-full flex-1 flex-col justify-end"
-            title={`${point.label}: ${point.value}`}
-          >
-            <div
-              className="w-full rounded-t-sm opacity-80 transition group-hover:opacity-100"
-              style={{
-                height: `${(point.value / max) * 100}%`,
-                minHeight: point.value > 0 ? 3 : 0,
-                backgroundColor: color,
-              }}
-            />
-          </div>
-        ))}
-      </div>
-      <div className="mt-2 flex items-center gap-1.5">
-        {data.map((point) => (
-          <span
-            key={point.label}
-            className="flex-1 text-center text-[9px] leading-tight text-faint"
-          >
-            {point.label.replace('%', '')}
-          </span>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 export interface DistributionItem {
   label: string
   value: number

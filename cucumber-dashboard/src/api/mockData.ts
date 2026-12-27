@@ -19,7 +19,6 @@ interface Row {
   colour: ColourResult
   defects: DefectResult
   roi: string
-  vis: string
   color: string
   curvaturePng?: string
 }
@@ -38,7 +37,6 @@ const ROWS: Row[] = [
     colour: { grade: 'A', greenPct: 97.983, yellowPct: 2.017, glarePct: 1.954 },
     defects: { category: 'NONE', rotPct: 0.0, scarPct: 0.68 },
     roi: 'Untitled_cuke00_conf0.93.png',
-    vis: 'Untitled_vis.jpg',
     color: 'Untitled_cuke00_color.png',
   },
   {
@@ -51,7 +49,6 @@ const ROWS: Row[] = [
     colour: { grade: 'A', greenPct: 99.976, yellowPct: 0.024, glarePct: 1.355 },
     defects: { category: 'NONE', rotPct: 0.0, scarPct: 0.0 },
     roi: 'sample2_cuke00_conf0.95.png',
-    vis: 'sample2_vis.jpg',
     color: 'sample2_cuke00_color.png',
     curvaturePng: 'sample2_cuke00_curvature.png',
   },
@@ -65,7 +62,6 @@ const ROWS: Row[] = [
     colour: { grade: 'B', greenPct: 92.426, yellowPct: 7.574, glarePct: 0.508 },
     defects: { category: 'NONE', rotPct: 0.0, scarPct: 0.0 },
     roi: 'cuke_cuke00_conf0.95.png',
-    vis: 'cuke_vis.jpg',
     color: 'cuke_cuke00_color.png',
     curvaturePng: 'cuke_cuke00_curvature.png',
   },
@@ -79,7 +75,6 @@ const ROWS: Row[] = [
     colour: { grade: 'A', greenPct: 100.0, yellowPct: 0.0, glarePct: 0.11 },
     defects: { category: 'NONE', rotPct: 0.0, scarPct: 0.0 },
     roi: 'sample_cuke00_conf0.92.png',
-    vis: 'sample_vis.jpg',
     color: 'sample_cuke00_color.png',
     curvaturePng: 'sample_cuke00_curvature.png',
   },
@@ -93,7 +88,6 @@ const ROWS: Row[] = [
     colour: { grade: 'A', greenPct: 99.996, yellowPct: 0.004, glarePct: 0.938 },
     defects: { category: 'NONE', rotPct: 0.0, scarPct: 0.0 },
     roi: 'crooked_cuke00_conf0.96.png',
-    vis: 'crooked_vis.jpg',
     color: 'crooked_cuke00_color.png',
     curvaturePng: 'crooked_cuke00_curvature.png',
   },
@@ -107,7 +101,6 @@ const ROWS: Row[] = [
     colour: { grade: 'A', greenPct: 100.0, yellowPct: 0.0, glarePct: 0.204 },
     defects: { category: 'NONE', rotPct: 0.0, scarPct: 0.0 },
     roi: 'jshaped_cuke00_conf0.95.png',
-    vis: 'jshaped_vis.jpg',
     color: 'jshaped_cuke00_color.png',
   },
   {
@@ -120,7 +113,6 @@ const ROWS: Row[] = [
     colour: { grade: 'C', greenPct: 11.03, yellowPct: 88.97, glarePct: 0.0 },
     defects: { category: 'NONE', rotPct: 0.0, scarPct: 0.0 },
     roi: 'new_cuke00_conf0.97.png',
-    vis: 'new_vis.jpg',
     color: 'new_cuke00_color.png',
   },
   {
@@ -133,7 +125,6 @@ const ROWS: Row[] = [
     colour: { grade: 'A', greenPct: 99.894, yellowPct: 0.106, glarePct: 0.078 },
     defects: { category: 'SEVERE', rotPct: 16.602, scarPct: 0.0 },
     roi: 'crooked2_cuke00_conf0.96.png',
-    vis: 'crooked2_vis.jpg',
     color: 'crooked2_cuke00_color.png',
     curvaturePng: 'crooked2_cuke00_curvature.png',
   },

@@ -1,10 +1,4 @@
-import type { CurvatureCategory, Grade } from '../types'
-
-export const GRADE_LABEL: Record<Grade, string> = {
-  A: 'Grade A',
-  B: 'Grade B',
-  C: 'Grade C',
-}
+import type { CurvatureCategory } from '../types'
 
 export function formatPct(value: number, digits = 1): string {
   return `${value.toFixed(digits)}%`

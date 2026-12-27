@@ -67,14 +67,6 @@ export interface LiveFrame {
   instanceIds: string[]
 }
 
-export interface LiveState {
-  connected: boolean
-  armStatus: ArmStatus
-  /** Latest fully-graded result (drives the analytics panel). */
-  current: CucumberRecord | null
-  frame: LiveFrame
-}
-
 export interface InferenceSettings {
   imgsz: number
   conf: number

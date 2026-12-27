@@ -20,7 +20,6 @@ export type LiveEvent =
 export interface CucumberApi {
   listRecords(): Promise<CucumberRecord[]>
   getAnalytics(days: number): Promise<Analytics>
-  getRecord(id: string): Promise<CucumberRecord | null>
   deleteRecord(id: string): Promise<void>
   inferImage(image: File): Promise<CucumberRecord[]>
   getThresholds(): Promise<ThresholdSettings>
@@ -82,11 +81,6 @@ export function createMockApi(): CucumberApi {
         MOCK_RECORDS.filter((r) => !deleted.has(r.id)),
         days,
       )
-    },
-    async getRecord(id) {
-      await delay(150)
-      if (deleted.has(id)) return null
-      return MOCK_RECORDS.find((r) => r.id === id) ?? null
     },
     async deleteRecord(id) {
       await delay(120)
@@ -160,14 +154,6 @@ export function createHttpApi(connection: ConnectionSettings): CucumberApi {
     listRecords: () => getJson<CucumberRecord[]>(`${base}/records`),
     getAnalytics: (days) =>
       getJson<Analytics>(`${base}/analytics?days=${encodeURIComponent(days)}`),
-    async     getRecord(id) {
-      const response = await fetch(`${base}/records/${encodeURIComponent(id)}`)
-      if (response.status === 404) return null
-      if (!response.ok) {
-        throw new Error(`${response.status} ${response.statusText}`)
-      }
-      return (await response.json()) as CucumberRecord
-    },
     async deleteRecord(id) {
       const response = await fetch(`${base}/records/${encodeURIComponent(id)}`, {
         method: 'DELETE',
