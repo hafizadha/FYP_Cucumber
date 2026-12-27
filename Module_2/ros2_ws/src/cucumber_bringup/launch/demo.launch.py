@@ -54,10 +54,6 @@ def generate_launch_description() -> LaunchDescription:
             description="Run cucumber_depth_node (Week 3 depth back-projection).",
         ),
         DeclareLaunchArgument(
-            "show_window", default_value="false",
-            description="Show the live cv2 XYZ/distance window (debug).",
-        ),
-        DeclareLaunchArgument(
             "enable_ir", default_value="false",
             description="Enable the unused IR stream (kept off to save CPU).",
         ),
@@ -157,7 +153,6 @@ def generate_launch_description() -> LaunchDescription:
             "conf": LaunchConfiguration("conf"),
             "process_rate_hz": LaunchConfiguration("process_rate_hz"),
             "run_depth": LaunchConfiguration("run_depth"),
-            "show_window": LaunchConfiguration("show_window"),
             "publish_vis": LaunchConfiguration("publish_vis"),
             "vis_rate_hz": "0.0",
         }.items(),

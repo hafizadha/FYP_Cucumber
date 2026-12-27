@@ -21,7 +21,7 @@ Checks (each toggleable):
   * camera       : colour/depth publishers exist and at least one colour frame
                    has actually arrived
   * perception   : seg/depth/analysis publishers exist (``/cucumber/vis_frame``,
-                   ``/cucumber/depth/vis_frame``, ``/cucumber/grade_result``);
+                   ``/cucumber/depth_result``, ``/cucumber/grade_result``);
                    ``/cucumber/detections`` is intentionally NOT used because it
                    is only published when a cucumber is present
   * TF (opt-in)  : camera_color_optical_frame -> base_link
@@ -215,7 +215,7 @@ class SystemReady(Node):
         if self._require_seg and self.count_publishers("/cucumber/vis_frame") == 0:
             missing.append("cucumber_seg_node")
         if self._require_depth and self.count_publishers(
-            "/cucumber/depth/vis_frame"
+            "/cucumber/depth_result"
         ) == 0:
             missing.append("cucumber_depth_node")
         if self._require_analysis and self.count_publishers(

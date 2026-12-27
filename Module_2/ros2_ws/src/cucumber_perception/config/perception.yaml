@@ -94,7 +94,6 @@
   ros__parameters:
     detections_topic: /cucumber/detections
     depth_topic: /camera/depth/image_raw
-    color_topic: /camera/color/image_raw
     camera_info_topic: /camera/color/camera_info
     # Optical frame the raw back-projected point is computed in.
     camera_frame: camera_color_optical_frame
@@ -109,8 +108,3 @@
     depth_scale: 0.001
     min_depth_m: 0.1
     max_depth_m: 3.0
-    # Live cv2 window with the feed + box + XYZ/distance (cocoa-style).
-    # Off by default (heavy on the Orin); opt-in for debugging.
-    show_window: false
-    # Publish the same annotated view on /cucumber/depth/vis_frame for rqt.
-    publish_vis: false

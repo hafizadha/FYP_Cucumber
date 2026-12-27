@@ -68,10 +68,6 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument(
             "camera_info_topic", default_value="/camera/color/camera_info",
         ),
-        DeclareLaunchArgument(
-            "show_window", default_value="false",
-            description="Show the live cv2 XYZ/distance window.",
-        ),
     ]
 
     node = Node(
@@ -140,11 +136,7 @@ def generate_launch_description() -> LaunchDescription:
             params_file,
             {
                 "depth_topic": LaunchConfiguration("depth_topic"),
-                "color_topic": LaunchConfiguration("color_topic"),
                 "camera_info_topic": LaunchConfiguration("camera_info_topic"),
-                "show_window": ParameterValue(
-                    LaunchConfiguration("show_window"), value_type=bool
-                ),
             },
         ],
         condition=IfCondition(LaunchConfiguration("run_depth")),
