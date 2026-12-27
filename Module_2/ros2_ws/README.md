@@ -1,6 +1,6 @@
 # Module 2 — How to Run (Week 1–2: camera, perception, analysis/grade)
 
-> The demo runs the full local stack; see [LAPTOP_ETHERNET_SETUP.md](LAPTOP_ETHERNET_SETUP.md) for the browser connection.
+> The demo runs the full local stack. Connect the dashboard through the robot's normal IP address; no special ROS network setup is required.
 
 
 Everything here lives in `Module_2/ros2_ws`. This workspace only *consumes* the

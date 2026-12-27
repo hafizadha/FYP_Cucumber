@@ -11,7 +11,7 @@
 /dashboard_bridge:
   ros__parameters:
     # ── server ────────────────────────────────────────────────────────────────
-    # 0.0.0.0 binds every interface (required for the Ethernet link).
+    # 0.0.0.0 binds every interface for dashboard clients.
     bind_host: "0.0.0.0"
     http_port: 8000
     ws_port: 8765

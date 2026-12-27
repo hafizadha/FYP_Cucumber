@@ -19,7 +19,7 @@ in its ``src/api/client.ts``:
 The bridge subscribes to the grading topics, buffers each cucumber's sub-results
 by ``instance_id``, and on ``GradeResult`` assembles one ``CucumberRecord``,
 persists it (plus image BLOBs) in SQLite, and pushes it to every connected
-dashboard. Over the direct Ethernet link the laptop browser points
+dashboard. The browser points
 ``apiBaseUrl`` at ``http://<robot-ip>:8000`` and ``wsUrl`` at
 ``ws://<robot-ip>:8765/live`` (ports configurable).
 
@@ -196,7 +196,7 @@ class DashboardBridge(Node):
         self.declare_parameter("bind_host", "0.0.0.0")
         self.declare_parameter("http_port", 8000)
         self.declare_parameter("ws_port", 8765)
-        # Empty => auto-detect the robot's Ethernet IP for absolute image URLs.
+        # Empty => auto-detect the robot's primary IP for absolute image URLs.
         self.declare_parameter("public_host", "")
         self.declare_parameter("cors_origins", ["*"])
         self.declare_parameter("history_max", 200)

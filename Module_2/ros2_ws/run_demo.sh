@@ -63,9 +63,6 @@ else
 fi
 source "${WS_DIR}/install/setup.bash"
 
-# shellcheck source=scripts/ros_network_env.sh
-source "${WS_DIR}/scripts/ros_network_env.sh"
-
 # move_group is headless-safe (MoveIt 3D sensors are disabled in
 # cucumber_bringup/cocoabot_arm.launch.py); RViz still needs a real DISPLAY.
 
@@ -84,18 +81,10 @@ for a in "$@"; do
   esac
 done
 
-# shellcheck source=scripts/dashboard_args.sh
-source "${WS_DIR}/scripts/dashboard_args.sh"
-apply_dashboard_defaults
-
 if [[ "${WITH_SORT}" == "true" && "${WITH_ARM}" == "true" ]]; then
   echo "[run_demo] SORT ENABLED (demo_controller holds the 'scanning' pose)."
 else
   echo "[run_demo] Sort DISABLED — pass with_sort:=true to move the arm after a grade."
-fi
-
-if [[ "${DASHBOARD_ENABLED}" == "true" ]]; then
-  echo "[run_demo] Dashboard bridge: ${DASHBOARD_REST_URL} | ${DASHBOARD_WS_URL}"
 fi
 
 echo "[run_demo] Motion is gated on /cucumber/system_ready (MoveIt + controllers + camera + perception)."

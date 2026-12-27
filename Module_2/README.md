@@ -102,7 +102,7 @@ Details: `WEEK_3_LOG.md`.
 
 ### Dashboard
 
-The bridge starts automatically with `run_demo.sh`. Connect the existing dashboard frontend to `http://192.168.50.10:8000` (REST) and `ws://192.168.50.10:8765/live` (WebSocket). No laptop ROS process is required. Use `with_dashboard:=false` to disable telemetry.
+The bridge starts automatically with `run_demo.sh`. Connect the existing dashboard frontend to `http://<robot-ip>:8000` (REST) and `ws://<robot-ip>:8765/live` (WebSocket). Use the actual robot IP on your normal network. No laptop ROS process or custom DDS configuration is required. The bridge auto-detects its public IP; if needed, override it with `dashboard_public_host:=<robot-ip>`. Use `with_dashboard:=false` to disable telemetry.
 
 ## 4. Run the arm alone (no camera)
 
