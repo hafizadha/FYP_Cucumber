@@ -49,7 +49,7 @@ export const useSettingsStore = create<SettingsState>()(
     }),
     {
       name: 'cucumber-dashboard-settings',
-      version: 1,
+      version: 2,
       partialize: (s) => ({
         thresholds: s.thresholds,
         connection: s.connection,
@@ -61,7 +61,20 @@ export const useSettingsStore = create<SettingsState>()(
           state.connection &&
           isLegacyRobotConnection(state.connection)
         ) {
-          return { ...state, connection: DEFAULT_CONNECTION } as SettingsState
+          state.connection = DEFAULT_CONNECTION
+        }
+        if (version < 2 && state.thresholds) {
+          const previous = state.thresholds
+          state.thresholds = {
+            ...previous,
+            colour: { ...previous.colour, gradeBYellowPct: DEFAULT_THRESHOLDS.colour.gradeBYellowPct },
+            defects: {
+              ...DEFAULT_THRESHOLDS.defects,
+              imgsz: previous.defects.imgsz,
+              conf: previous.defects.conf,
+              iou: previous.defects.iou,
+            },
+          }
         }
         return state as SettingsState
       },

@@ -4,7 +4,7 @@ import { normalizeCurvatureCategory } from './format'
 const GRADE_KEYS: Grade[] = ['A', 'B', 'C']
 const CURVATURE_KEYS = ['STRAIGHT', 'CROOKED']
 const COLOUR_KEYS = ['A', 'B', 'C', 'UNKNOWN']
-const DEFECT_KEYS = ['NONE', 'MINOR', 'MAJOR', 'SEVERE']
+const DEFECT_KEYS = ['A', 'B', 'C', 'UNKNOWN']
 
 const DAY_MS = 86_400_000
 
@@ -94,7 +94,7 @@ export function buildAnalytics(records: CucumberRecord[], days: number): Analyti
     if (record.flags.includes('low_confidence')) lowConfidence += 1
     if (record.flags.includes('incomplete_analysis')) incomplete += 1
     if (record.pick) withPick += 1
-    if (record.defects.category !== 'NONE') defects += 1
+    if (record.defects.rotPct > 0 || record.defects.scarPct > 0) defects += 1
     const bucket = Math.min(Math.max(Math.floor(record.confidence * 10), 0), 9)
     histogram[bucket].count += 1
   }

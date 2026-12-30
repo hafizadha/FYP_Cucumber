@@ -333,7 +333,7 @@ class CucumberAnalysisNode(Node):
             defect_category = defects["category"]
             rot_pct = float(defects["rot_pct"])
             scar_pct = float(defects["scar_pct"])
-            defect_vis = defects.get("vis") if defect_category != "NONE" else None
+            defect_vis = defects.get("vis")
         else:
             defect_category = "UNKNOWN"
             rot_pct = scar_pct = math.nan
@@ -345,8 +345,12 @@ class CucumberAnalysisNode(Node):
 
         self._publish_curvature(header, msg.instance_id, curvature_ratio, spine_length, curvature_category)
         self._publish_colour(header, msg.instance_id, yellow_pct, green_pct, glare_pct, color_grade)
-        self._publish_defect(header, msg.instance_id, rot_pct, scar_pct, defect_category)
-        self._publish_grade(header, msg.instance_id, grade, conf, flags, images)
+        defect_result = DefectResult(
+            header=header, instance_id=msg.instance_id, rot_present=rot_pct > 0,
+            rot_pct=rot_pct, scar_pct=scar_pct, category=defect_category,
+        )
+        self._defect_pub.publish(defect_result)
+        self._publish_grade(header, msg.instance_id, grade, conf, flags, defect_result, images)
 
         self.get_logger().info(
             "Grade %s (conf %.2f) — curvature=%s colour=%s defects=%s flags=[%s]"
@@ -409,16 +413,10 @@ class CucumberAnalysisNode(Node):
             green_pct=float(green), glare_pct=float(glare), grade=grade,
         ))
 
-    def _publish_defect(self, header, instance_id, rot, scar, category):
-        self._defect_pub.publish(DefectResult(
-            header=header, instance_id=instance_id, rot_present=bool(rot == rot and rot > 0.0),
-            rot_pct=float(rot), scar_pct=float(scar), category=category,
-        ))
-
-    def _publish_grade(self, header, instance_id, grade, conf, flags, images):
+    def _publish_grade(self, header, instance_id, grade, conf, flags, defect_result, images):
         out = GradeResult(
             header=header, instance_id=instance_id, grade=grade,
-            confidence=float(conf), flags=list(flags), **images,
+            confidence=float(conf), flags=list(flags), defects=defect_result, **images,
         )
 
         # Grasp target from the depth node's base-frame point.

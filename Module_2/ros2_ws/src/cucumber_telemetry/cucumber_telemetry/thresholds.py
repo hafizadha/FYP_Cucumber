@@ -23,16 +23,16 @@ DEFAULT_SETTINGS: dict = {
         "yellowBMin": 20,
         "edgeErode": 1,
         "gradeAYellowPct": 5.0,
-        "gradeBYellowPct": 20.0,
+        "gradeBYellowPct": 33.0,
         "glareRejectPct": 40.0,
     },
     "defects": {
         "imgsz": 1024,
         "conf": 0.25,
         "iou": 0.7,
-        "rotSeverePct": 3.0,
-        "scarMajorPct": 10.0,
-        "scarSeverePct": 33.0,
+        "rotGradeAPct": 5.0,
+        "scarGradeAPct": 5.0,
+        "scarGradeBPct": 33.0,
     },
     "grading": {"confidenceFloor": 0.5},
 }
@@ -60,9 +60,9 @@ _MAP: list[tuple[str, str, tuple[str, str], type]] = [
     ("defects", "imgsz", ("defects", "imgsz"), int),
     ("defects", "conf", ("defects", "conf"), float),
     ("defects", "iou", ("defects", "iou"), float),
-    ("defects", "rot_severe_pct", ("defects", "rotSeverePct"), float),
-    ("defects", "scar_major_pct", ("defects", "scarMajorPct"), float),
-    ("defects", "scar_severe_pct", ("defects", "scarSeverePct"), float),
+    ("defects", "rot_grade_a_pct", ("defects", "rotGradeAPct"), float),
+    ("defects", "scar_grade_a_pct", ("defects", "scarGradeAPct"), float),
+    ("defects", "scar_grade_b_pct", ("defects", "scarGradeBPct"), float),
     ("grading", "confidence_floor", ("grading", "confidenceFloor"), float),
 ]
 

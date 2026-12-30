@@ -22,13 +22,11 @@ def get_defect_model(cfg: Config = _DEFAULT_CFG) -> YOLO:
 
 def _categorize(rot_pct: float, scar_pct: float, cfg: Config) -> str:
     defect_settings = cfg.defects
-    if rot_pct >= defect_settings.rot_severe_pct or scar_pct > defect_settings.scar_severe_pct:
-        return "SEVERE"
-    if rot_pct > 0.0:
-        return "MINOR"
-    if scar_pct > defect_settings.scar_major_pct:
-        return "MAJOR"
-    return "NONE"
+    if scar_pct > defect_settings.scar_grade_b_pct:
+        return "C"
+    if rot_pct <= defect_settings.rot_grade_a_pct and scar_pct <= defect_settings.scar_grade_a_pct:
+        return "A"
+    return "B"
 
 
 def analyze_defects(
@@ -48,9 +46,9 @@ def analyze_defects(
             (``vis``). Scoring logic is unchanged; this only attaches a render.
 
     Returns:
-        dict with keys ``category`` (NONE/MINOR/MAJOR/SEVERE), ``rot_pct`` and
+        dict with keys ``category`` (A/B/C), ``rot_pct`` and
         ``scar_pct`` (percent of cucumber surface area). Adds ``vis`` (BGR
-        annotated crop) when ``include_vis`` is true.
+        annotated crop) when requested and rot or scar overlaps the cucumber.
     """
     cuke_mask = np.asarray(cuke_mask, dtype=bool)
     cucumber_area = int(cuke_mask.sum())
@@ -89,6 +87,6 @@ def analyze_defects(
         "rot_pct": round(rot_pct, 3),
         "scar_pct": round(scar_pct, 3),
     }
-    if include_vis:
+    if include_vis and (rot_mask.any() or scar_mask.any()):
         out["vis"] = np.asarray(result.plot())  # BGR masks + boxes + labels
     return out

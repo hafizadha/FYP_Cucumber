@@ -1,6 +1,6 @@
 export type Grade = 'A' | 'B' | 'C'
 export type CurvatureCategory = 'STRAIGHT' | 'CROOKED' | 'UNKNOWN'
-export type DefectCategory = 'NONE' | 'MINOR' | 'MAJOR' | 'SEVERE' | 'UNKNOWN'
+export type DefectCategory = Grade | 'UNKNOWN'
 export type ColourGrade = 'A' | 'B' | 'C' | 'UNKNOWN'
 
 /** Analysis flags raised by the fusion node. */
@@ -98,9 +98,9 @@ export interface DefectSettings {
   imgsz: number
   conf: number
   iou: number
-  rotSeverePct: number
-  scarMajorPct: number
-  scarSeverePct: number
+  rotGradeAPct: number
+  scarGradeAPct: number
+  scarGradeBPct: number
 }
 
 export interface GradingSettings {

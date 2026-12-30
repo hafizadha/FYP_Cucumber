@@ -62,6 +62,12 @@ export function LiveAnalytics() {
               <MetricBar label="Rot" value={current.defects.rotPct} tone="rot" max={5} display={formatPct(current.defects.rotPct)} />
               <MetricBar label="Scar" value={current.defects.scarPct} tone="scar" max={33} display={formatPct(current.defects.scarPct)} />
             </div>
+            {current.images.defects && (
+              <figure className="mt-4">
+                <img src={current.images.defects} alt="Detected rot and scars" className="max-h-48 w-full object-contain" />
+                <figcaption className="text-xs text-muted">Defect segmentation</figcaption>
+              </figure>
+            )}
           </div>
         ) : (
           <EmptyState

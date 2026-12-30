@@ -30,7 +30,6 @@ from cucumber_msgs.msg import (
     ColourResult,
     CucumberDetection,
     CurvatureResult,
-    DefectResult,
     GradeResult,
 )
 
@@ -118,7 +117,6 @@ class DashboardBridge(Node):
         self.declare_parameter("grade_topic", "/cucumber/grade_result")
         self.declare_parameter("curvature_topic", "/cucumber/curvature_result")
         self.declare_parameter("colour_topic", "/cucumber/colour_result")
-        self.declare_parameter("defect_topic", "/cucumber/defect_result")
         self.declare_parameter("scan_enable_topic", "/cucumber/scan_enable")
 
         # Storage
@@ -180,7 +178,6 @@ class DashboardBridge(Node):
         self._lock = threading.Lock()
         self._curv: dict[str, dict] = {}
         self._colour: dict[str, dict] = {}
-        self._defect: dict[str, dict] = {}
         self._live_frame: np.ndarray | None = None
         self._live_frame_at = 0.0
         self._live_frame_seq = 0
@@ -214,10 +211,6 @@ class DashboardBridge(Node):
         self.create_subscription(
             ColourResult, str(self.get_parameter("colour_topic").value),
             self._on_colour, 10,
-        )
-        self.create_subscription(
-            DefectResult, str(self.get_parameter("defect_topic").value),
-            self._on_defect, 10,
         )
         self.create_subscription(
             GradeResult, str(self.get_parameter("grade_topic").value),
@@ -282,14 +275,6 @@ class DashboardBridge(Node):
                 "glare_pct": float(msg.glare_pct),
             }
 
-    def _on_defect(self, msg: DefectResult) -> None:
-        with self._lock:
-            self._defect[str(msg.instance_id)] = {
-                "category": str(msg.category),
-                "rot_pct": float(msg.rot_pct),
-                "scar_pct": float(msg.scar_pct),
-            }
-
     def _on_scan(self, msg: Bool) -> None:
         self._set_arm(ARM_IDLE if msg.data else ARM_SORTING)
 
@@ -299,7 +284,6 @@ class DashboardBridge(Node):
         with self._lock:
             curvature = self._curv.get(instance_id)
             colour = self._colour.get(instance_id)
-            defects = self._defect.get(instance_id)
 
         # The old relay imported IDs without advancing the local counter.
         while True:
@@ -330,7 +314,11 @@ class DashboardBridge(Node):
             flags=msg.flags,
             curvature=curvature,
             colour=colour,
-            defects=defects,
+            defects={
+                "category": msg.defects.category,
+                "rot_pct": msg.defects.rot_pct,
+                "scar_pct": msg.defects.scar_pct,
+            },
             pick=pick,
             arm_status=ARM_GRADING,
             images={},
@@ -341,7 +329,7 @@ class DashboardBridge(Node):
             self._latest_grade_id = record_id
             self._arm_status = ARM_GRADING
             # Bound the per-instance caches too.
-            for cache in (self._curv, self._colour, self._defect):
+            for cache in (self._curv, self._colour):
                 while len(cache) > self._history_max:
                     cache.pop(next(iter(cache)))
 

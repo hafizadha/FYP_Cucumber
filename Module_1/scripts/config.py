@@ -71,9 +71,9 @@ class Defects:
     imgsz: int
     conf: float
     iou: float
-    rot_severe_pct: float
-    scar_major_pct: float
-    scar_severe_pct: float
+    rot_grade_a_pct: float
+    scar_grade_a_pct: float
+    scar_grade_b_pct: float
 
 
 @dataclass(frozen=True)

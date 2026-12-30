@@ -36,7 +36,6 @@
     grade_topic: /cucumber/grade_result
     curvature_topic: /cucumber/curvature_result
     colour_topic: /cucumber/colour_result
-    defect_topic: /cucumber/defect_result
     scan_enable_topic: /cucumber/scan_enable
 
     # ── storage ───────────────────────────────────────────────────────────────

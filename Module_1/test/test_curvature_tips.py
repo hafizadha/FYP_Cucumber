@@ -49,13 +49,13 @@ def test_branched_mask_scores_the_longest_skan_path():
     assert result.ratio == pytest.approx(np.sqrt(np.mean(distances**2)) / chord_length)
 
 
-def test_ratio_equal_to_threshold_is_crooked(monkeypatch):
+def test_ratio_equal_to_threshold_is_straight(monkeypatch):
     mask = np.zeros((50, 100), bool)
     mask[25, 10:90] = True
     config = SimpleNamespace(curvature=SimpleNamespace(crooked_threshold=0.0))
     monkeypatch.setattr(curvature_analysis, 'CFG', config)
 
-    assert curvature_analysis.analyze_mask(mask).category == "CROOKED"
+    assert curvature_analysis.analyze_mask(mask).category == "STRAIGHT"
 
 
 @pytest.mark.parametrize("pixel_count", [0, 1])

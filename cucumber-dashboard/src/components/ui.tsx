@@ -79,11 +79,7 @@ export function GradeBadge({ grade, size = 'md' }: { grade: Grade; size?: 'sm' |
 
 const PILL_TONES: Record<string, string> = {
   STRAIGHT: 'bg-grade-a/10 text-grade-a ring-grade-a/30',
-  CROOKED: 'bg-grade-c/10 text-grade-c ring-grade-c/30',
-  NONE: 'bg-grade-a/10 text-grade-a ring-grade-a/30',
-  MINOR: 'bg-grade-b/10 text-grade-b ring-grade-b/30',
-  MAJOR: 'bg-grade-b/10 text-grade-b ring-grade-b/30',
-  SEVERE: 'bg-grade-c/10 text-grade-c ring-grade-c/30',
+  CROOKED: 'bg-grade-b/10 text-grade-b ring-grade-b/30',
   UNKNOWN: 'bg-faint/10 text-muted ring-faint/30',
   IDLE: 'bg-faint/10 text-muted ring-faint/30',
   GRADING: 'bg-accent/10 text-accent ring-accent/30',

@@ -7,6 +7,9 @@ string instance_id
 # A | B | C
 string grade
 
+# Defect measurements for this grade, delivered with the inspection images.
+DefectResult defects
+
 # Pick target in the robot base frame (metres), computed by perception.
 geometry_msgs/Point pick_xyz
 

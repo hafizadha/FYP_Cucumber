@@ -36,7 +36,7 @@ const GRADE_COLORS: Record<Grade, string> = {
 const CURVATURE_COLORS: Record<string, string> = {
   STRAIGHT: 'var(--color-grade-a)',
   UNKNOWN: 'var(--color-faint)',
-  CROOKED: 'var(--color-grade-c)',
+  CROOKED: 'var(--color-grade-b)',
 }
 
 const COLOUR_COLORS: Record<string, string> = {
@@ -250,7 +250,6 @@ export function AnalyticsTab() {
               <p className="mb-4 text-xs text-muted">See which criteria produce Grade C results. A cucumber can appear under more than one criterion.</p>
               <div className="space-y-4">
                 {[
-                  { label: 'Crooked curvature', count: data.distributions.curvature.CROOKED ?? 0 },
                   { label: 'Colour grade C', count: data.distributions.colour.C ?? 0 },
                   { label: 'Defect grade C', count: defectGradeDistribution(data.distributions.defects).C },
                 ].map(({ label, count }) => (

@@ -187,14 +187,11 @@ class CucumberInferencer:
         if curvature_png:
             images["curvatureOverlay"] = (curvature_png, "image/png")
 
-        if defects["category"] != "NONE":
-            defect_vis = defects_raw.get("vis")
-            if defect_vis is not None:
-                defect_png = encode_png(
-                    with_alpha(np.asarray(defect_vis), mask)
-                )
-                if defect_png:
-                    images["defects"] = (defect_png, "image/png")
+        defect_vis = defects_raw.get("vis")
+        if defect_vis is not None:
+            defect_png = encode_png(with_alpha(np.asarray(defect_vis), mask))
+            if defect_png:
+                images["defects"] = (defect_png, "image/png")
 
         fields = {
             "grade": str(grade),

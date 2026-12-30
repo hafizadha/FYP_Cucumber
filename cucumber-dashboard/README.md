@@ -27,16 +27,15 @@ npm run build
 ```
 
 Rebuild the ROS workspace after pulling this version because the `GradeResult`
-message now includes inspection images. Start `Module_2/ros2_ws/run_demo.sh` as
+message carries the defect measurements alongside its inspection images. Start `Module_2/ros2_ws/run_demo.sh` as
 usual and open `http://<robot-ip>:8000/` on your laptop. The demo starts the
 existing FastAPI app and serves the built frontend and API on the same port.
 Use `dashboard_http_port:=<port>` if you need a different port.
 
-The machine running ROS needs the existing dashboard database file to display
-its records. Put a copy at `cucumber-dashboard/server/data/cucumber.db` on that
-machine before starting the demo, or set `CUCUMBER_DB_PATH` to the existing file.
-Copy while the old dashboard server is stopped, or use SQLite's backup command
-to make a consistent copy. The demo reads and writes that same database.
+The submission includes the shared dashboard snapshot at
+`cucumber-dashboard/server/data/cucumber.db`. Both dashboard upload inference
+and the ROS bridge use this SQLite file by default. Set `CUCUMBER_DB_PATH`
+only when selecting a different database.
 
 For local records or upload inference without ROS, use `npm run server`. For
 frontend development with hot reload, run `npm run dev` in a separate terminal.
