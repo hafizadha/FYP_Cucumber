@@ -22,9 +22,9 @@ def get_defect_model(cfg: Config = _DEFAULT_CFG) -> YOLO:
 
 def _categorize(rot_pct: float, scar_pct: float, cfg: Config) -> str:
     defect_settings = cfg.defects
-    if scar_pct > defect_settings.scar_grade_b_pct:
+    if rot_pct > defect_settings.rot_grade_a_pct or scar_pct > defect_settings.scar_grade_b_pct:
         return "C"
-    if rot_pct <= defect_settings.rot_grade_a_pct and scar_pct <= defect_settings.scar_grade_a_pct:
+    if scar_pct <= defect_settings.scar_grade_a_pct:
         return "A"
     return "B"
 

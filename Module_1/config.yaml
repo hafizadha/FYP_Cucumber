@@ -68,7 +68,7 @@ defects:
   imgsz: 1024
   conf: 0.25                 # lower threshold: defects are small objects
   iou: 0.7
-  rot_grade_a_pct: 5       # rot <= 5% qualifies for grade A
+  rot_grade_a_pct: 5       # rot > 5% gives grade C
   scar_grade_a_pct: 5        # scars <= 5% qualify for grade A
   scar_grade_b_pct: 33      # scars > 33% -> grade C
 

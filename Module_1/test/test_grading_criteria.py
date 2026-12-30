@@ -19,8 +19,8 @@ def test_colour_boundaries(yellow_pixels, grade):
 
 
 @pytest.mark.parametrize(("rot", "scar", "grade"), [
-    (5, 5, "A"), (5.01, 0, "B"), (100, 0, "B"), (0, 5.01, "B"),
-    (0, 33, "B"), (0, 33.01, "C"), (75, 33.01, "C"),
+    (5, 5, "A"), (5.01, 0, "C"), (100, 0, "C"), (0, 5.01, "B"),
+    (5, 33, "B"), (0, 33.01, "C"), (5.01, 5.01, "C"),
 ])
 def test_defect_boundaries(rot, scar, grade):
     assert _categorize(rot, scar, load_config()) == grade

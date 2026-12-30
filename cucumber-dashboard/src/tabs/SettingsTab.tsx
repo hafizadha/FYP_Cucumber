@@ -214,9 +214,9 @@ export function SettingsTab() {
 
       <Section
         title="Defects"
-        description="Grade A when rot and scar are both within their A limits. Scars above the B limit give Grade C. All other cases give Grade B, including rot above the A limit."
+        description="Rot above its limit or scars above the B limit give Grade C. Otherwise, scars within the A limit give Grade A and scars above the A limit give Grade B."
       >
-        <Num label="Rot grade A limit %" value={def.rotGradeAPct} onChange={(v) => set('defects', 'rotGradeAPct', v)} step={0.5} min={0} max={100} />
+        <Num label="Rot limit %" value={def.rotGradeAPct} onChange={(v) => set('defects', 'rotGradeAPct', v)} step={0.5} min={0} max={100} />
         <Num label="Scar A/B limit %" value={def.scarGradeAPct} onChange={(v) => set('defects', 'scarGradeAPct', v)} step={0.5} min={0} max={100} />
         <Num label="Scar grade B limit %" value={def.scarGradeBPct} onChange={(v) => set('defects', 'scarGradeBPct', v)} step={0.5} min={0} max={100} />
         <Num label="Confidence" value={def.conf} onChange={(v) => set('defects', 'conf', v)} step={0.05} min={0} max={1} />

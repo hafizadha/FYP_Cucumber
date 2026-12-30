@@ -3,7 +3,7 @@ image,cuke_idx,confidence,grade,flags,curvature_ratio,curvature_cat,spine_length
 Untitled.jpeg,0,0.9342,A,,0.0258,STRAIGHT,701.7,A,99.299,0.701,1.954,A,0.0,0.68,Untitled_cuke00_conf0.93.png
 belly_rot.jpeg,0,0.9448,B,,0.0063,STRAIGHT,308.5,B,82.473,17.527,0.1,A,0.0,0.0,belly_rot_cuke00_conf0.94.png
 crooked.jpeg,0,0.9608,A,,0.106,STRAIGHT,283.3,A,100.0,0.0,0.938,A,0.0,0.0,crooked_cuke00_conf0.96.png
-crooked2.jpeg,0,0.9644,B,,0.3518,CROOKED,317.5,A,100.0,0.0,0.078,B,16.602,0.0,crooked2_cuke00_conf0.96.png
+crooked2.jpeg,0,0.9644,C,,0.3518,CROOKED,317.5,A,100.0,0.0,0.078,C,16.602,0.0,crooked2_cuke00_conf0.96.png
 cuke.jpeg,0,0.95,A,,0.0099,STRAIGHT,313.6,A,96.409,3.591,0.508,A,0.0,0.0,cuke_cuke00_conf0.95.png
 jshaped.jpeg,0,0.945,B,,0.2774,CROOKED,429.7,A,100.0,0.0,0.204,A,0.0,0.0,jshaped_cuke00_conf0.95.png
 mock.jpeg,0,0.9657,A,,0.0108,STRAIGHT,459.7,A,100.0,0.0,3.552,A,0.0,0.0,mock_cuke00_conf0.97.png
