@@ -96,7 +96,7 @@ for a in "$@"; do
     sort_scan_pose:=*)
       SCAN_POSE="${a#sort_scan_pose:=}"
       CONTROLLER_ARGS+=("${a#sort_}") ;;
-    sort_approach_height_m:=*|sort_lift_height_m:=*|sort_pick_z_offset_m:=*|sort_confidence_floor:=*|sort_constrain_orientation:=*|sort_grasp_roll:=*)
+    sort_approach_height_m:=*|sort_lift_height_m:=*|sort_pick_z_offset_m:=*|sort_confidence_floor:=*|sort_constrain_orientation:=*|sort_grasp_roll:=*|sort_grasp_pitch:=*)
       CONTROLLER_ARGS+=("${a#sort_}") ;;
   esac
 done

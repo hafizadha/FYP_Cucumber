@@ -41,7 +41,7 @@ from cucumber_control.moveit_interface import (
 from cucumber_control.pose_utils import (
     actionable_grade,
     clamp_z,
-    down_yaw_quaternion,
+    rpy_to_quaternion,
 )
 
 # Original precise homing positions; sorting keeps its calibrated joint targets.
@@ -82,8 +82,9 @@ class DemoController(Node):
         self.declare_parameter("pos_tol_m", 0.01)
         self.declare_parameter("ang_tol_rad", 0.1)
         self.declare_parameter("constrain_orientation", True)
-        # Gripper-down orientation base roll (pi) and approach yaw source.
-        self.declare_parameter("grasp_roll", 3.14159)
+        # Orient the TCP toward the tray with fixed yaw in base_link.
+        self.declare_parameter("grasp_roll", math.pi / 2)
+        self.declare_parameter("grasp_pitch", math.pi / 2)
         # Sequence heights / offsets (m).
         self.declare_parameter("approach_height_m", 0.08)
         self.declare_parameter("lift_height_m", 0.10)
@@ -120,6 +121,7 @@ class DemoController(Node):
             self.get_parameter("constrain_orientation").value
         )
         self._grasp_roll = float(self.get_parameter("grasp_roll").value)
+        self._grasp_pitch = float(self.get_parameter("grasp_pitch").value)
         self._approach = float(self.get_parameter("approach_height_m").value)
         self._lift = float(self.get_parameter("lift_height_m").value)
         self._grasp_offset = float(self.get_parameter("grasp_depth_offset_m").value)
@@ -249,23 +251,24 @@ class DemoController(Node):
 
     # Pose helpers
 
-    def _pose(self, x: float, y: float, z: float, yaw: float) -> PoseStamped:
+    def _pose(self, x: float, y: float, z: float) -> PoseStamped:
         p = PoseStamped()
         p.header.frame_id = FRAME_ID
         p.pose.position.x = float(x)
         p.pose.position.y = float(y)
         p.pose.position.z = float(z)
-        qx, qy, qz, qw = down_yaw_quaternion(yaw, self._grasp_roll)
+        # Cucumbers are placed along the same tray direction for each pickup.
+        qx, qy, qz, qw = rpy_to_quaternion(self._grasp_roll, self._grasp_pitch, 0.0)
         p.pose.orientation.x = qx
         p.pose.orientation.y = qy
         p.pose.orientation.z = qz
         p.pose.orientation.w = qw
         return p
 
-    def _go(self, x, y, z, yaw, label: str) -> bool:
+    def _go(self, x, y, z, label: str) -> bool:
         self.get_logger().info(f"── {label} ──")
         return self._iface.plan_to_pose(
-            self._pose(x, y, z, yaw),
+            self._pose(x, y, z),
             pos_tol=self._pos_tol,
             ang_tol=self._ang_tol,
             constrain_orientation=self._constrain_orientation,
@@ -361,23 +364,22 @@ class DemoController(Node):
         p = grade.pick_xyz
         x, y = float(p.x), float(p.y)
         z = clamp_z(float(p.z), self._tray_z, self._tray_z_tol) + self._pick_z_offset
-        yaw = float(grade.pick_angle_rad)
         sort_pose = f"sort_to_bin_{grade.grade.strip().lower()}"
 
         self.get_logger().info(
             f"SORTING grade {grade.grade} -> {sort_pose}: pick=({x:.3f},{y:.3f},{z:.3f})"
-            f" yaw={yaw:.2f} rad, Z offset={self._pick_z_offset:+.3f} m"
+            f" fixed yaw=0 rad, Z offset={self._pick_z_offset:+.3f} m"
         )
 
         steps = [
             ("open gripper", lambda: self._iface.gripper(self._gripper_open)),
-            ("pre-grasp", lambda: self._go(x, y, z + self._approach, yaw, "pre-grasp")),
-            ("grasp", lambda: self._go(x, y, z + self._grasp_offset, yaw, "grasp")),
+            ("pre-grasp", lambda: self._go(x, y, z + self._approach, "pre-grasp")),
+            ("grasp", lambda: self._go(x, y, z + self._grasp_offset, "grasp")),
             (
                 "close gripper",
                 lambda: self._iface.gripper_to([self._gripper_close_rad]),
             ),
-            ("lift", lambda: self._go(x, y, z + self._lift, yaw, "lift")),
+            ("lift", lambda: self._go(x, y, z + self._lift, "lift")),
             (
                 f"sort to {sort_pose}",
                 lambda: self._iface.arm_to(sort_pose),

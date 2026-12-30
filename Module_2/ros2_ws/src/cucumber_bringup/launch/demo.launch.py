@@ -107,7 +107,8 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("sort_pick_z_offset_m", default_value="0.0"),
         DeclareLaunchArgument("sort_confidence_floor", default_value="0.5"),
         DeclareLaunchArgument("sort_constrain_orientation", default_value="true"),
-        DeclareLaunchArgument("sort_grasp_roll", default_value="3.14159"),
+        DeclareLaunchArgument("sort_grasp_roll", default_value="1.5707963267948966"),
+        DeclareLaunchArgument("sort_grasp_pitch", default_value="1.5707963267948966"),
         # Dashboard telemetry (HTTP)
         DeclareLaunchArgument(
             "with_dashboard", default_value="true",
@@ -236,6 +237,7 @@ def generate_launch_description() -> LaunchDescription:
             "confidence_floor": "sort_confidence_floor",
             "constrain_orientation": "sort_constrain_orientation",
             "grasp_roll": "sort_grasp_roll",
+            "grasp_pitch": "sort_grasp_pitch",
         }
         controller_args = {name: LaunchConfiguration(arg) for name, arg in mapping.items()}
         controller_args["with_sort"] = PythonExpression([

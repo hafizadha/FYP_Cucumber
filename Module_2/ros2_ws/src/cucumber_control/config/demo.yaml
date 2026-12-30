@@ -23,8 +23,9 @@
     pos_tol_m: 0.01
     ang_tol_rad: 0.1
     constrain_orientation: true
-    # Gripper-down base roll (pi); yaw comes from GradeResult.pick_angle_rad.
-    grasp_roll: 3.14159
+    # TCP +X points down toward the tray. Fixed yaw aligns the jaws with the tray.
+    grasp_roll: 1.5707963267948966
+    grasp_pitch: 1.5707963267948966
 
     # Grasp sequence (metres). Drop to a bin uses the hardcoded
     # sort_to_bin_<grade> joint pose in moveit_interface.ARM_POSES.

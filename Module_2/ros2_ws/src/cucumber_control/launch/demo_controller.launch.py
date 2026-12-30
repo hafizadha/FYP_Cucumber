@@ -28,7 +28,8 @@ def generate_launch_description() -> LaunchDescription:
         "pick_z_offset_m": ("0.0", float),
         "confidence_floor": ("0.5", float),
         "constrain_orientation": ("true", bool),
-        "grasp_roll": ("3.14159", float),
+        "grasp_roll": ("1.5707963267948966", float),
+        "grasp_pitch": ("1.5707963267948966", float),
     }
     args = [
         DeclareLaunchArgument(name, default_value=default)
