@@ -18,6 +18,8 @@ def generate_launch_description() -> LaunchDescription:
     params_file = os.path.join(share, "config", "perception.yaml")
 
     args = [
+        DeclareLaunchArgument("split_mode", default_value="false"),
+        DeclareLaunchArgument("reliable_depth", default_value="false"),
         DeclareLaunchArgument(
             "color_topic",
             default_value="/camera/color/image_raw",
@@ -100,6 +102,7 @@ def generate_launch_description() -> LaunchDescription:
         parameters=[
             params_file,
             {
+                "split_mode": ParameterValue(LaunchConfiguration("split_mode"), value_type=bool),
                 "settle_frames": ParameterValue(
                     LaunchConfiguration("settle_frames"), value_type=int
                 ),
@@ -128,6 +131,7 @@ def generate_launch_description() -> LaunchDescription:
         parameters=[
             params_file,
             {
+                "reliable_depth": ParameterValue(LaunchConfiguration("reliable_depth"), value_type=bool),
                 "depth_topic": LaunchConfiguration("depth_topic"),
                 "camera_info_topic": LaunchConfiguration("camera_info_topic"),
             },

@@ -2,7 +2,7 @@
 """
 MoveIt demo bringup: camera + cucumber perception + cocoabot arm.
 
-Camera, perception, grading, MoveIt and dashboard all run locally.
+By default everything runs locally. In split mode the laptop owns YOLO, grading and the dashboard.
 
 By default (``with_arm:=true``) this also launches the cocoabot MoveIt stack
 (``cocoabot_moveit_config`` from ``cocoabot_ws``), homes the arm to the
@@ -37,7 +37,11 @@ def generate_launch_description() -> LaunchDescription:
     bringup_share = get_package_share_directory("cucumber_bringup")
     perception_share = get_package_share_directory("cucumber_perception")
 
+    split = LaunchConfiguration("split_mode")
+    local = PythonExpression(["'false' if '", split, "'.lower() == 'true' else 'true'"])
     args = [
+        DeclareLaunchArgument("split_mode", default_value="false", choices=["true", "false"]),
+        DeclareLaunchArgument("forward_color_rate_hz", default_value="15.0"),
         DeclareLaunchArgument("camera_name", default_value="camera"),
         DeclareLaunchArgument(
             "weights", default_value="",
@@ -69,7 +73,9 @@ def generate_launch_description() -> LaunchDescription:
             "with_arm", default_value="true",
             description="Launch the cocoabot arm and home it to the scanning pose.",
         ),
-        DeclareLaunchArgument("arm_start_pose", default_value="scanning"),
+        DeclareLaunchArgument("sort_scan_pose", default_value="scanning",
+                              description="Grading pose (scanning or detect)."),
+        DeclareLaunchArgument("arm_start_pose", default_value=LaunchConfiguration("sort_scan_pose")),
         DeclareLaunchArgument("arm_stop_pose", default_value="rest"),
         DeclareLaunchArgument("arm_start_gripper", default_value="partial_open"),
         DeclareLaunchArgument("arm_stop_gripper", default_value="close"),
@@ -96,7 +102,6 @@ def generate_launch_description() -> LaunchDescription:
                 "the controller holds the 'scanning' pose."
             ),
         ),
-        DeclareLaunchArgument("sort_scan_pose", default_value="scanning"),
         DeclareLaunchArgument("sort_approach_height_m", default_value="0.08"),
         DeclareLaunchArgument("sort_lift_height_m", default_value="0.10"),
         DeclareLaunchArgument("sort_pick_z_offset_m", default_value="0.0"),
@@ -140,6 +145,9 @@ def generate_launch_description() -> LaunchDescription:
             os.path.join(perception_share, "launch", "perception.launch.py")
         ),
         launch_arguments={
+            "reliable_depth": split,
+            "run_seg": local,
+            "run_analysis": local,
             "color_topic": [
                 "/", LaunchConfiguration("camera_name"), "/color/image_raw"
             ],
@@ -159,7 +167,15 @@ def generate_launch_description() -> LaunchDescription:
         }.items(),
     )
 
-    actions = args + [camera, perception]
+    forward = Node(
+        package="cucumber_perception", executable="color_forward_node",
+        output="screen", condition=IfCondition(split),
+        parameters=[{
+            "input_topic": ["/", LaunchConfiguration("camera_name"), "/color/image_raw"],
+            "rate_hz": ParameterValue(LaunchConfiguration("forward_color_rate_hz"), value_type=float),
+        }],
+    )
+    actions = args + [camera, perception, forward]
 
     # Cocoabot arm bringup (optional, from cocoabot_ws)
     try:
@@ -257,6 +273,10 @@ def generate_launch_description() -> LaunchDescription:
                 "ready_topic": "/cucumber/system_ready",
                 "require_arm": require_arm,
                 "require_camera": True,
+                "reliable_color": ParameterValue(split, value_type=bool),
+                "color_topic": ["/", LaunchConfiguration("camera_name"), "/color/image_raw"],
+                "depth_topic": ["/", LaunchConfiguration("camera_name"), "/depth/image_raw"],
+                "color_info_topic": ["/", LaunchConfiguration("camera_name"), "/color/camera_info"],
                 "require_seg": True,
                 "require_analysis": True,
                 "require_depth": ParameterValue(
@@ -295,7 +315,10 @@ def generate_launch_description() -> LaunchDescription:
                     ),
                 },
             ],
-            condition=IfCondition(LaunchConfiguration("with_dashboard")),
+            condition=IfCondition(PythonExpression([
+                "'", split, "' == 'false' and '", LaunchConfiguration("with_dashboard"),
+                "'.lower() in ('true', '1')",
+            ])),
         )
         actions.append(dashboard_bridge)
 

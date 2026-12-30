@@ -36,15 +36,24 @@ if [[ -z "${COCOABOT_WS:-}" ]]; then
   done
 fi
 
-echo "[run_demo] Killing stale perception/camera processes..."
-# Every node this stack can leave behind — missing entries here leak ~1 GB per
-# rerun (torch/CUDA contexts are large), so the whole set is cleared.
-for pat in cucumber_seg_node cucumber_analysis_node cucumber_depth_node \
-           dashboard_bridge demo_controller \
-           orbbec_camera_node robot_arm_controller ros_robot_controller move_group; do
-  pkill -9 -f "${pat}" 2>/dev/null || true
+SPLIT=false
+for arg in "$@"; do
+  case "$arg" in
+    split_mode:=true) SPLIT=true ;;
+  esac
 done
-sleep 1
+# In split mode never kill processes belonging to another ROS session.
+if [[ "$SPLIT" == false ]]; then
+  echo "[run_demo] Killing stale perception/camera processes..."
+  # Every node this stack can leave behind — missing entries here leak ~1 GB per
+  # rerun (torch/CUDA contexts are large), so the whole set is cleared.
+  for pat in cucumber_seg_node cucumber_analysis_node cucumber_depth_node \
+             dashboard_bridge demo_controller \
+             orbbec_camera_node robot_arm_controller ros_robot_controller move_group; do
+    pkill -9 -f "${pat}" 2>/dev/null || true
+  done
+  sleep 1
+fi
 
 echo "[run_demo] Sourcing ROS 2 + workspaces..."
 source /opt/ros/humble/setup.bash
@@ -63,6 +72,9 @@ else
   echo "[run_demo] WARNING: cocoabot_ws not found (COCOABOT_WS=${COCOABOT_WS:-unset}); arm will be skipped."
 fi
 source "${WS_DIR}/install/setup.bash"
+if [[ "$SPLIT" == true ]]; then
+  source "${WS_DIR}/scripts/ros_network_env.sh"
+fi
 
 # move_group is headless-safe (MoveIt 3D sensors are disabled in
 # cucumber_bringup/cocoabot_arm.launch.py); RViz still needs a real DISPLAY.
@@ -71,6 +83,7 @@ source "${WS_DIR}/install/setup.bash"
 WITH_ARM="true"
 WITH_SORT="true"
 RUN_DEPTH="true"
+SCAN_POSE="scanning"
 ARGS=("$@")
 CONTROLLER_ARGS=()
 for a in "$@"; do
@@ -80,7 +93,10 @@ for a in "$@"; do
     run_depth:=*) RUN_DEPTH="${a#run_depth:=}" ;;
     arm_start_pose:=*|arm_stop_pose:=*|arm_start_gripper:=*|arm_stop_gripper:=*)
       CONTROLLER_ARGS+=("${a#arm_}") ;;
-    sort_scan_pose:=*|sort_approach_height_m:=*|sort_lift_height_m:=*|sort_pick_z_offset_m:=*|sort_confidence_floor:=*|sort_constrain_orientation:=*|sort_grasp_roll:=*)
+    sort_scan_pose:=*)
+      SCAN_POSE="${a#sort_scan_pose:=}"
+      CONTROLLER_ARGS+=("${a#sort_}") ;;
+    sort_approach_height_m:=*|sort_lift_height_m:=*|sort_pick_z_offset_m:=*|sort_confidence_floor:=*|sort_constrain_orientation:=*|sort_grasp_roll:=*)
       CONTROLLER_ARGS+=("${a#sort_}") ;;
   esac
 done
@@ -88,7 +104,7 @@ if [[ "${RUN_DEPTH}" != "true" ]]; then WITH_SORT="false"; fi
 CONTROLLER_ARGS+=("with_sort:=${WITH_SORT}")
 
 if [[ "${WITH_SORT}" == "true" && "${WITH_ARM}" == "true" ]]; then
-  echo "[run_demo] SORT ENABLED (demo_controller holds the 'scanning' pose)."
+  echo "[run_demo] SORT ENABLED (demo_controller holds the '${SCAN_POSE}' pose)."
 else
   echo "[run_demo] Sort DISABLED — pass with_sort:=true to move the arm after a grade."
 fi

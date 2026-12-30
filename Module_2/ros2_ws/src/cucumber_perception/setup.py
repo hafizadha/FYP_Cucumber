@@ -27,6 +27,7 @@ setup(
             "cucumber_analysis_node = "
             "cucumber_perception.cucumber_analysis_node:main",
             "cucumber_depth_node = cucumber_perception.cucumber_depth_node:main",
+            "color_forward_node = cucumber_perception.color_forward_node:main",
         ],
     },
 )

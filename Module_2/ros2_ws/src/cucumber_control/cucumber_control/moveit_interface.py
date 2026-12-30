@@ -40,6 +40,8 @@ GRIPPER_JOINTS = ["right_gripper_joint"]
 ARM_POSES = {
     "rest": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
     "scanning": [0.0, 1.0821, -1.2043, -1.1345, 0.0, 0.0],
+    # Forward-facing "detect" pose from the CocoaBot SRDF (radians).
+    "detect": [0.0, 0.35, -0.55, -0.2, 0.0, 0.0],
     "sort_to_bin_a": [0.7330, 1.6232, -1.1694, 0.1920, -0.3491, -0.0698],
     "sort_to_bin_b": [0.4712, 2.3736, -2.2166, -0.3316, -0.3142, -0.1571],
     "sort_to_bin_c": [-0.5000, 1.6232, -1.1694, 0.1920, 0.3491, 0.0698],

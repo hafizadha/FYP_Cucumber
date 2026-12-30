@@ -18,11 +18,11 @@ def generate_launch_description() -> LaunchDescription:
 
     parameters = {
         "with_sort": ("true", bool),
-        "start_pose": ("scanning", str),
+        "scan_pose": ("scanning", str),
+        "start_pose": (LaunchConfiguration("scan_pose"), str),
         "stop_pose": ("rest", str),
         "start_gripper": ("partial_open", str),
         "stop_gripper": ("close", str),
-        "scan_pose": ("scanning", str),
         "approach_height_m": ("0.08", float),
         "lift_height_m": ("0.10", float),
         "pick_z_offset_m": ("0.0", float),

@@ -108,8 +108,8 @@ All four are derived from the segmentation ROI produced by
 - `roi` — BGRA crop; alpha is the cleaned segmentation mask.
 - `curvatureOverlay` — final curvature summary plot only, over the masked ROI.
 - `colorOverlay` — colour-zone segmentation over the ROI, alpha-masked.
-- `defects` — defect segmentation over the ROI, alpha-masked; only stored when
-  a defect is detected.
+- `defects` — defect segmentation over the ROI, alpha-masked and stored for
+  every successful defect analysis, including grade A and zero detections.
 
 The optional remote mirror imports only telemetry records with a valid BGRA `roi`. For an existing
 database, regenerate/clean the images with:

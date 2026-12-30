@@ -188,7 +188,7 @@ export function SettingsTab() {
 
       <Section
         title="Curvature"
-        description="ratio = RMS perpendicular deviation / tip-to-tip chord. STRAIGHT below the crooked threshold; CROOKED at or above it."
+        description="ratio = RMS perpendicular deviation / tip-to-tip chord. Grade A at or below the crooked threshold. Grade B above it."
       >
         <Num label="Crooked threshold" value={cu.crookedThreshold} onChange={(v) => set('curvature', 'crookedThreshold', v)} step={0.01} min={0} max={1} />
         <Num label="Smoothing window (px)" value={cu.smoothWindow} onChange={(v) => set('curvature', 'smoothWindow', v)} step={1} min={1} max={51} />
@@ -196,10 +196,10 @@ export function SettingsTab() {
 
       <Section
         title="Colour"
-        description="HSV two-zone gating + CIELAB confirmation. Grade A if yellow < grade_a, B if < grade_b, else C."
+        description="HSV two-zone gating + CIELAB confirmation. Grade A at or below the A limit. Grade C at or above the C threshold."
       >
         <Num label="Grade A yellow %" value={c.gradeAYellowPct} onChange={(v) => set('colour', 'gradeAYellowPct', v)} step={0.5} min={0} max={100} />
-        <Num label="Grade B yellow %" value={c.gradeBYellowPct} onChange={(v) => set('colour', 'gradeBYellowPct', v)} step={0.5} min={0} max={100} />
+        <Num label="Grade C yellow threshold %" value={c.gradeBYellowPct} onChange={(v) => set('colour', 'gradeBYellowPct', v)} step={0.5} min={0} max={100} />
         <Num label="Glare reject %" value={c.glareRejectPct} onChange={(v) => set('colour', 'glareRejectPct', v)} step={1} min={0} max={100} />
         <Num label="Glare saturation max" value={c.glareSatMax} onChange={(v) => set('colour', 'glareSatMax', v)} step={1} min={0} max={255} />
         <Num label="Glare value min" value={c.glareValMin} onChange={(v) => set('colour', 'glareValMin', v)} step={1} min={0} max={255} />
@@ -214,8 +214,9 @@ export function SettingsTab() {
 
       <Section
         title="Defects"
-        description="Grade A: no rot and scar at or below the A/B limit. Grade B: minor rot or scar above the A/B limit. Grade C: rot at or above the C limit, or scar above the C limit."
+        description="Grade A when rot and scar are both within their A limits. Grade C when either exceeds its C limit. Grade B otherwise."
       >
+        <Num label="Rot grade A limit %" value={def.rotGradeAPct} onChange={(v) => set('defects', 'rotGradeAPct', v)} step={0.5} min={0} max={100} />
         <Num label="Rot grade C limit %" value={def.rotSeverePct} onChange={(v) => set('defects', 'rotSeverePct', v)} step={0.5} min={0} max={100} />
         <Num label="Scar A/B limit %" value={def.scarMajorPct} onChange={(v) => set('defects', 'scarMajorPct', v)} step={0.5} min={0} max={100} />
         <Num label="Scar grade C limit %" value={def.scarSeverePct} onChange={(v) => set('defects', 'scarSeverePct', v)} step={0.5} min={0} max={100} />

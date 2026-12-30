@@ -6,13 +6,9 @@ CFG = load_config()
 CONFIDENCE_FLOOR = CFG.grading.confidence_floor
 
 CURVATURE_BEST = {"STRAIGHT"}
-CURVATURE_WORST = {"CROOKED"}
-
-# Defect categories: NONE (best), MINOR/MAJOR (Grade B ceiling), SEVERE (worst).
-# MINOR/MAJOR are intentionally absent from both sets — they fall through to the
-# default Grade B in the rules below.
-DEFECTS_BEST = {"NONE"}
-DEFECTS_WORST = {"SEVERE"}
+# Accept legacy defect categories from older callers.
+DEFECTS_BEST = {"A", "NONE"}
+DEFECTS_WORST = {"C", "SEVERE"}
 
 COLOR_WORST = "C"
 COLOR_BEST = "A"
@@ -33,8 +29,7 @@ def assign_grade(
         flags.append("incomplete_analysis")
 
     if (
-        curvature_cat in CURVATURE_WORST
-        or color_grade == COLOR_WORST
+        color_grade == COLOR_WORST
         or defects_cat in DEFECTS_WORST
     ):
         return "C", flags

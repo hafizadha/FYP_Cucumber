@@ -32,7 +32,7 @@ inference:
 
 # Curvature — ratio = RMS perpendicular deviation of the longest Skan path
 # from its endpoint chord, divided by chord length.
-# STRAIGHT < crooked_threshold; CROOKED >= crooked_threshold.
+# Grade A (STRAIGHT) at or below the threshold, Grade B (CROOKED) above it.
 curvature:
   crooked_threshold: 0.2
   # Retained for compatibility with existing configuration files.
@@ -59,8 +59,8 @@ color:
   # --- mask pre-processing ---
   edge_erode: 1              # erode mask border by N px (kills anti-aliased edges)
 
-  grade_a_yellow_pct: 5    # yellow_pct < 5  -> grade A
-  grade_b_yellow_pct: 20   # yellow_pct < 20 -> grade B; else grade C
+  grade_a_yellow_pct: 5    # yellow_pct <= 5 -> grade A
+  grade_b_yellow_pct: 33   # yellow_pct < 33 -> grade B; else grade C
   glare_reject_pct: 40     # reject image if unreliable (glare+shadow) exceeds 40%
 
 # Defects — YOLOv11 segmentation of rot / scars, scored as % of surface area.
@@ -68,9 +68,10 @@ defects:
   imgsz: 1024
   conf: 0.25                 # lower threshold: defects are small objects
   iou: 0.7
-  rot_severe_pct: 3        # rot    >= 3%  -> SEVERE (veto); rot < 3% -> MINOR
-  scar_major_pct: 10       # scars  > 10% -> MAJOR (Grade B ceiling)
-  scar_severe_pct: 33      # scars  > 33% -> SEVERE (veto); scars <= 10% -> NONE
+  rot_grade_a_pct: 5       # rot <= 5% qualifies for grade A
+  rot_severe_pct: 10       # rot > 10% -> grade C
+  scar_major_pct: 5        # scars <= 5% qualify for grade A
+  scar_severe_pct: 33      # scars > 33% -> grade C
 
 grading:
   confidence_floor: 0.5      # below this -> "low_confidence" flag

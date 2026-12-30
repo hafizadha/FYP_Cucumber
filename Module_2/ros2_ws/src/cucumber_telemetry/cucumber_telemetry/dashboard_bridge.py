@@ -22,7 +22,7 @@ import uvicorn
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
-from rclpy.qos import QoSProfile, qos_profile_sensor_data
+from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import Image
 from std_msgs.msg import Bool
 
@@ -199,7 +199,9 @@ class DashboardBridge(Node):
         self.create_subscription(
             Image, self._live_frame_topic,
             self._on_live_frame, QoSProfile(
-                depth=1, reliability=qos_profile_sensor_data.reliability,
+                depth=1, reliability=(ReliabilityPolicy.RELIABLE
+                                      if self._live_frame_topic == "/cucumber/inference/image_raw"
+                                      else qos_profile_sensor_data.reliability),
             ),
             callback_group=self._camera_callbacks,
         )

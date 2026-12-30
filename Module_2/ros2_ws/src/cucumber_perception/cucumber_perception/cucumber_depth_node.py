@@ -67,8 +67,9 @@ class CucumberDepthNode(Node):
             CameraInfo, self._camera_info_topic, self._on_camera_info,
             qos_profile_sensor_data,
         )
+        reliable_depth = declare("reliable_depth", False).value
         self.create_subscription(
-            Image, self._depth_topic, self._on_depth, qos_profile_sensor_data
+            Image, self._depth_topic, self._on_depth, 1 if reliable_depth else qos_profile_sensor_data
         )
         self.create_subscription(
             CucumberDetection, self._detections_topic, self._on_detection, 10

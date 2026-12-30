@@ -47,6 +47,7 @@ from cucumber_control.pose_utils import (
 # Original precise homing positions; sorting keeps its calibrated joint targets.
 HOME_POSES = {
     "rest": [0.0] * 6,
+    "detect": ARM_POSES["detect"],
     "scanning": [math.radians(d) for d in (0, 62, -69, -65, 0, 0)],
 }
 
@@ -63,7 +64,8 @@ class DemoController(Node):
 
         # Startup / shutdown. Sorting can be disabled without disabling homing.
         self._with_sort = bool(self.declare_parameter("with_sort", True).value)
-        self._start_pose = str(self.declare_parameter("start_pose", "scanning").value)
+        self._scan_pose = str(self.declare_parameter("scan_pose", "scanning").value)
+        self._start_pose = str(self.declare_parameter("start_pose", self._scan_pose).value)
         self._stop_pose = str(self.declare_parameter("stop_pose", "rest").value)
         self._start_gripper = str(self.declare_parameter("start_gripper", "partial_open").value)
         self._stop_gripper = str(self.declare_parameter("stop_gripper", "close").value)
@@ -75,8 +77,6 @@ class DemoController(Node):
         # Pose / planning.
         self.declare_parameter("arm_group", "arm_group")
         self.declare_parameter("ee_link", "tcp_link")
-        # Pose the arm holds while scanning for a cucumber.
-        self.declare_parameter("scan_pose", "scanning")
         self.declare_parameter("velocity_scaling", 0.3)
         self.declare_parameter("accel_scaling", 0.3)
         self.declare_parameter("pos_tol_m", 0.01)
@@ -114,7 +114,6 @@ class DemoController(Node):
 
         self._arm_group = str(self.get_parameter("arm_group").value)
         self._ee_link = str(self.get_parameter("ee_link").value)
-        self._scan_pose = str(self.get_parameter("scan_pose").value)
         self._pos_tol = float(self.get_parameter("pos_tol_m").value)
         self._ang_tol = float(self.get_parameter("ang_tol_rad").value)
         self._constrain_orientation = bool(

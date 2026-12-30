@@ -22,13 +22,11 @@ def get_defect_model(cfg: Config = _DEFAULT_CFG) -> YOLO:
 
 def _categorize(rot_pct: float, scar_pct: float, cfg: Config) -> str:
     defect_settings = cfg.defects
-    if rot_pct >= defect_settings.rot_severe_pct or scar_pct > defect_settings.scar_severe_pct:
-        return "SEVERE"
-    if rot_pct > 0.0:
-        return "MINOR"
-    if scar_pct > defect_settings.scar_major_pct:
-        return "MAJOR"
-    return "NONE"
+    if rot_pct > defect_settings.rot_severe_pct or scar_pct > defect_settings.scar_severe_pct:
+        return "C"
+    if rot_pct <= defect_settings.rot_grade_a_pct and scar_pct <= defect_settings.scar_major_pct:
+        return "A"
+    return "B"
 
 
 def analyze_defects(
@@ -48,7 +46,7 @@ def analyze_defects(
             (``vis``). Scoring logic is unchanged; this only attaches a render.
 
     Returns:
-        dict with keys ``category`` (NONE/MINOR/MAJOR/SEVERE), ``rot_pct`` and
+        dict with keys ``category`` (A/B/C), ``rot_pct`` and
         ``scar_pct`` (percent of cucumber surface area). Adds ``vis`` (BGR
         annotated crop) when ``include_vis`` is true.
     """

@@ -74,6 +74,7 @@ class Defects:
     rot_severe_pct: float
     scar_major_pct: float
     scar_severe_pct: float
+    rot_grade_a_pct: float = 5.0
 
 
 @dataclass(frozen=True)

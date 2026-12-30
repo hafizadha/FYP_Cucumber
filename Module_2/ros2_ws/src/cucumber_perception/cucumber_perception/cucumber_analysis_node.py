@@ -5,6 +5,7 @@ Publish curvature, colour, defects, and the final grade. Attach a recent
 base-frame depth point when available; otherwise add the no_grasp flag."""
 from __future__ import annotations
 
+from collections import deque
 import math
 import threading
 import time
@@ -13,7 +14,7 @@ from io import BytesIO
 import cv2
 import numpy as np
 import rclpy
-from rclpy.executors import ExternalShutdownException
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from std_msgs.msg import Bool
 
@@ -105,6 +106,10 @@ class CucumberAnalysisNode(Node):
         self._defect_lock = threading.Lock()
 
         # State
+        self.split_mode = declare("split_mode", False).value
+        self._analysis_task = None
+        self._target = None
+        self._matching_ids = deque(maxlen=32)
         self._latched = False
         self.last_detection = 0.0
         # Freshest depth result: dict(x, y, z, tilt, frame, instance_id, t).
@@ -150,7 +155,8 @@ class CucumberAnalysisNode(Node):
         )
 
         # Warm up off the executor thread to avoid stalling the first grade.
-        if self._warm_up_enabled:
+        self._warming = self._warm_up_enabled
+        if self._warming:
             threading.Thread(target=self._warm_up, daemon=True).start()
 
     # Warm-up
@@ -174,12 +180,28 @@ class CucumberAnalysisNode(Node):
             )
         except Exception as exc:  # noqa: BLE001
             self.get_logger().warn(f"Analysis warm-up skipped: {exc}")
+        finally:
+            self._warming = False
 
     # Detection stream
 
     def on_detection(self, msg: CucumberDetection) -> None:
         now = time.monotonic()
         self.last_detection = now
+
+        if self.split_mode:
+            if self._warming:
+                return
+            if self._analysis_task is not None and not self._analysis_task.done():
+                # During grading only accept depth from the same settled track.
+                if self._target is not None:
+                    (x, y), area = self._target
+                    if (math.hypot(msg.centroid_x - x, msg.centroid_y - y) <= self.gate.eps_centroid_px
+                            and abs(msg.mask_area - area) <= area * self.gate.eps_area_frac):
+                        self._matching_ids.append(msg.instance_id)
+                    else:
+                        self._target = None
+                return
 
         if not self.scan_enabled or self._latched:
             return
@@ -200,7 +222,14 @@ class CucumberAnalysisNode(Node):
         if not settled:
             return
 
-        self.run_analysis(msg, roi)
+        if self.split_mode:
+            # Keep receiving depth, scan state and detections during YOLO and PNG encoding.
+            self._target = (centroid, area)
+            self._matching_ids.clear()
+            self._matching_ids.append(msg.instance_id)
+            self._analysis_task = self.executor.create_task(self.run_analysis, msg, roi)
+        else:
+            self.run_analysis(msg, roi)
         self.gate.reset()
         self._latched = True  # wait for the cucumber to leave before re-grading
 
@@ -221,6 +250,7 @@ class CucumberAnalysisNode(Node):
             return
         self.scan_enabled = enabled
         if not enabled:
+            self._target = None
             # Perception paused for a sort: drop settle/latch state so the next
             # cucumber starts clean.
             self.gate.reset()
@@ -234,6 +264,8 @@ class CucumberAnalysisNode(Node):
         d = self._last_depth
         if d is None or (time.monotonic() - d["t"]) > self._grasp_max_age_s:
             return None
+        if self.split_mode and (self._target is None or d["instance_id"] not in self._matching_ids):
+            return None
         # Only accept a point in the arm frame.
         if self._grasp_frame and d["frame"] != self._grasp_frame:
             return None
@@ -245,6 +277,10 @@ class CucumberAnalysisNode(Node):
     def _on_timer(self) -> None:
         now = time.monotonic()
         gap = now - self.last_detection
+        if self._analysis_task is not None and not self._analysis_task.done():
+            if gap > self._detection_lost_s:
+                self._target = None
+            return
 
         if not self._latched and self.gate.tracking and gap > self._detection_lost_s:
             # Detection lost while settling → counter resets.
@@ -388,7 +424,7 @@ class CucumberAnalysisNode(Node):
             defect_category = defects["category"]
             rot_pct = float(defects["rot_pct"])
             scar_pct = float(defects["scar_pct"])
-            defect_vis = defects.get("vis") if defect_category != "NONE" else None
+            defect_vis = defects.get("vis")
         else:
             defect_category = "UNKNOWN"
             rot_pct = scar_pct = math.nan
@@ -429,10 +465,14 @@ class CucumberAnalysisNode(Node):
             encode("roi_png", roi_bgra)
             if self._color_overlay is not None:
                 encode_overlay("color_overlay_png", self._color_overlay(roi_bgra))
-            if defect_vis is not None:
-                encode_overlay("defects_png", np.asarray(defect_vis))
         except Exception as exc:
-            self.get_logger().warn(f"Could not encode inspection image: {exc}")
+            self.get_logger().warn(f"Could not encode ROI or colour image: {exc}")
+
+        if defect_vis is not None:
+            try:
+                encode_overlay("defects_png", np.asarray(defect_vis))
+            except Exception as exc:
+                self.get_logger().warn(f"Could not encode defect image: {exc}")
 
         if curvature is not None and self._plot_curvature_summary is not None:
             try:
@@ -507,7 +547,14 @@ def main(args=None) -> None:
     node = None
     try:
         node = CucumberAnalysisNode()
-        rclpy.spin(node)
+        if node.split_mode:
+            executor = MultiThreadedExecutor(num_threads=2)
+            try:
+                rclpy.spin(node, executor=executor)
+            finally:
+                executor.shutdown()
+        else:
+            rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:

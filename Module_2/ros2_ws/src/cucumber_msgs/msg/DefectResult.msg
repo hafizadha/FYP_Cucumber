@@ -10,5 +10,5 @@ bool rot_present
 float32 rot_pct
 float32 scar_pct
 
-# NONE | MINOR | MAJOR | SEVERE
+# A | B | C | UNKNOWN
 string category

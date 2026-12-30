@@ -144,9 +144,10 @@ class SystemReady(Node):
         self._js_sub = self.create_subscription(
             JointState, self._joint_states_topic, self._on_joints, 10
         )
+        reliable_color = self.declare_parameter("reliable_color", False).value
         self._color_seen = False
         self._color_sub = self.create_subscription(
-            Image, self._color_topic, self._on_color, qos_profile_sensor_data
+            Image, self._color_topic, self._on_color, 1 if reliable_color else qos_profile_sensor_data
         )
 
         self._tf_buffer = None

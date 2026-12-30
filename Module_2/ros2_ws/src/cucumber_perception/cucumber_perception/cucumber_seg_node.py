@@ -118,7 +118,9 @@ class CucumberSegNode(Node):
         self._sub = self.create_subscription(
             Image, self._color_topic, self._on_image,
             QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=1,
-                       reliability=ReliabilityPolicy.BEST_EFFORT),
+                       reliability=(ReliabilityPolicy.RELIABLE
+                                    if self._color_topic == "/cucumber/inference/image_raw"
+                                    else ReliabilityPolicy.BEST_EFFORT)),
         )
 
         # Optional inference pause while the arm sorts (accuracy-neutral).

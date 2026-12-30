@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain Id="any">
+    <General>
+      <Interfaces>
+        <NetworkInterface address="192.168.50.20" multicast="true"/>
+      </Interfaces>
+      <AllowMulticast>spdp</AllowMulticast>
+    </General>
+    <!-- Request missing image fragments before the next camera frame. -->
+    <Internal>
+      <NackDelay>1ms</NackDelay>
+      <HeartbeatInterval>10ms</HeartbeatInterval>
+    </Internal>
+  </Domain>
+</CycloneDDS>

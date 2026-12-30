@@ -62,7 +62,7 @@ def analyze_mask(mask: np.ndarray, roi_bgr: np.ndarray | None = None) -> Cucumbe
     ) / chord
     rms = float(np.sqrt(np.mean(perpendicular ** 2)))
     ratio = rms / chord
-    category = "STRAIGHT" if ratio < CFG.curvature.crooked_threshold else "CROOKED"
+    category = "STRAIGHT" if ratio <= CFG.curvature.crooked_threshold else "CROOKED"
 
     if roi_bgr is None:
         roi_bgr = cv2.cvtColor(mask.astype(np.uint8) * 255, cv2.COLOR_GRAY2BGR)

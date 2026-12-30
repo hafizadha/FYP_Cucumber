@@ -10,7 +10,7 @@ from typing import Any
 GRADE_KEYS = ("A", "B", "C")
 CURVATURE_KEYS = ("STRAIGHT", "CROOKED")
 COLOUR_KEYS = ("A", "B", "C", "UNKNOWN")
-DEFECT_KEYS = ("NONE", "MINOR", "MAJOR", "SEVERE")
+DEFECT_KEYS = ("A", "B", "C", "UNKNOWN")
 
 
 def _parse_timestamp(value: Any) -> datetime | None:
@@ -119,7 +119,7 @@ def compute_analytics(store: Any, days: int = 7) -> dict[str, Any]:
             incomplete += 1
         if row["pick_x"] is not None:
             with_pick += 1
-        if str(row["defect_category"] or "NONE").upper() != "NONE":
+        if row["defect_rot_pct"] > 0 or row["defect_scar_pct"] > 0:
             defect_records += 1
 
     if days > 0 and start_date is not None:

@@ -96,7 +96,7 @@ def grade_cucumber(roi_bgra: np.ndarray, cfg: Config = _DEFAULT_CFG) -> dict:
             f"{cfg.color.glare_reject_pct:.0f}%); colour analysis unreliable"
         )
 
-    if yellow_pct < cfg.color.grade_a_yellow_pct:
+    if yellow_pct <= cfg.color.grade_a_yellow_pct:
         grade = "A"
     elif yellow_pct < cfg.color.grade_b_yellow_pct:
         grade = "B"

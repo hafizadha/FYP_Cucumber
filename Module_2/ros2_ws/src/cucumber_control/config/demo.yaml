@@ -8,13 +8,13 @@
     ee_link: tcp_link
     # Unified controller: home before grading and return to rest on shutdown.
     with_sort: true
-    start_pose: scanning
+    # Startup follows scan_pose unless start_pose is explicitly supplied.
     stop_pose: rest
     start_gripper: partial_open
     stop_gripper: close
     stop_duration: 2.0
     gripper_duration: 1.5
-    # Named joint pose for scanning during sorting.
+    # Grading pose. Use scanning or the forward-facing detect pose.
     scan_pose: scanning
 
     # Planning.
