@@ -1,22 +1,16 @@
-"""Measure curvature as RMS deviation from the longest skeleton path's chord."""
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
-
 import cv2
 import numpy as np
 from skan import Skeleton
 from skimage.morphology import skeletonize
-
 from config import load_config
 
 CFG = load_config()
 
-
 @dataclass
 class CucumberMetrics:
-    """Unified data container for both math and visualization."""
     category: str
     ratio: float
     rms: float
@@ -25,10 +19,10 @@ class CucumberMetrics:
     path: np.ndarray                           # selected skeleton path
     skeleton_path: np.ndarray                  # selected skeleton path
     endpoints: tuple[np.ndarray, np.ndarray]   # chord endpoints
-    tips: tuple[np.ndarray, np.ndarray]        # compatibility alias for endpoints
+    tips: tuple[np.ndarray, np.ndarray]        # tips of skeletons
     spine_length: float                        # skeleton path length (px)
-    perp_distances: np.ndarray                 # cached for heatmap plotting
-    full_skeleton: np.ndarray                  # cached for skeleton plotting
+    perp_distances: np.ndarray                 #  heatmap plotting
+    full_skeleton: np.ndarray                  #  skeleton plotting
     mask: np.ndarray
     original_bgr: np.ndarray
 
@@ -37,7 +31,6 @@ class CucumberMetrics:
 
 
 def analyze_mask(mask: np.ndarray, roi_bgr: np.ndarray | None = None) -> CucumberMetrics:
-    """Score the longest Skan path from a segmented ROI mask."""
     mask = mask.astype(bool)
     skeleton = skeletonize(mask)
     if np.count_nonzero(skeleton) < 2:
@@ -62,6 +55,8 @@ def analyze_mask(mask: np.ndarray, roi_bgr: np.ndarray | None = None) -> Cucumbe
     ) / chord
     rms = float(np.sqrt(np.mean(perpendicular ** 2)))
     ratio = rms / chord
+
+    
     category = "STRAIGHT" if ratio <= CFG.curvature.crooked_threshold else "CROOKED"
 
     if roi_bgr is None:
@@ -76,14 +71,7 @@ def analyze_mask(mask: np.ndarray, roi_bgr: np.ndarray | None = None) -> Cucumbe
     )
 
 
-def plot_curvature_summary(
-    metrics: CucumberMetrics,
-    original: np.ndarray | None = None,
-):
-    """Single-panel figure: RMS deviation heatmap over the cucumber crop.
-
-    Returns the Figure; caller is responsible for closing it.
-    """
+def plot_curvature_summary(metrics: CucumberMetrics,original: np.ndarray | None = None):
     import matplotlib.pyplot as plt
 
     source_image = original if original is not None else metrics.original_bgr
@@ -107,29 +95,3 @@ def plot_curvature_summary(
     ax.axis("off")
     fig.tight_layout()
     return fig
-
-
-if __name__ == "__main__":
-    import sys
-
-    import matplotlib.pyplot as plt
-
-    target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("output/rois")
-
-    if target.is_dir():
-        for p in sorted(target.glob("*.png")):
-            print(f"Processing: {p.name}")
-            try:
-                roi = cv2.imread(str(p), cv2.IMREAD_UNCHANGED)
-                if roi.ndim == 3 and roi.shape[2] == 4:
-                    mask = roi[:, :, 3] > 127
-                    roi_bgr = roi[:, :, :3]
-                else:
-                    mask = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY) > 127
-                    roi_bgr = roi
-                result = analyze_mask(mask, roi_bgr)
-                fig = plot_curvature_summary(result)
-                plt.show()
-                plt.close(fig)
-            except Exception as e:
-                print(f"  Skipped {p.name}: {e}")

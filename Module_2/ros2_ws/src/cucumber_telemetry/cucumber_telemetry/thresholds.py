@@ -11,7 +11,7 @@ import yaml
 # Dashboard defaults (mirror cucumber-dashboard/src/lib/defaults.ts).
 DEFAULT_SETTINGS: dict = {
     "inference": {"imgsz": 1024, "conf": 0.8, "iou": 0.7, "retinaMasks": True},
-    "curvature": {"crookedThreshold": 0.2, "smoothWindow": 9},
+    "curvature": {"crookedThreshold": 0.2},
     "colour": {
         "glareSatMax": 40,
         "glareValMin": 150,
@@ -44,7 +44,6 @@ _MAP: list[tuple[str, str, tuple[str, str], type]] = [
     ("inference", "iou", ("inference", "iou"), float),
     ("inference", "retina_masks", ("inference", "retinaMasks"), bool),
     ("curvature", "crooked_threshold", ("curvature", "crookedThreshold"), float),
-    ("curvature", "smooth_window", ("curvature", "smoothWindow"), int),
     ("color", "glare_sat_max", ("colour", "glareSatMax"), int),
     ("color", "glare_val_min", ("colour", "glareValMin"), int),
     ("color", "yellow_h_min", ("colour", "yellowHMin"), int),

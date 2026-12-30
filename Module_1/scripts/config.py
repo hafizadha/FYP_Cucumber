@@ -21,8 +21,6 @@ def _resolve(value: str) -> Path:
 class Paths:
     cucumber_seg: Path
     defect_seg: Path
-    input_images: Path
-    output_dir: Path
 
 
 @dataclass(frozen=True)
@@ -47,7 +45,6 @@ class Inference:
 @dataclass(frozen=True)
 class Curvature:
     crooked_threshold: float
-    smooth_window: int
 
 
 @dataclass(frozen=True)
@@ -100,8 +97,6 @@ def load_config(path: Path = CONFIG_PATH) -> Config:
     paths = Paths(
         cucumber_seg=_resolve(path_settings["weights"]["cucumber_seg"]),
         defect_seg=_resolve(path_settings["weights"]["defect_seg"]),
-        input_images=_resolve(path_settings["input_images"]),
-        output_dir=_resolve(path_settings["output_dir"]),
     )
 
     training_settings = raw["training"]
@@ -135,7 +130,7 @@ def load_config(path: Path = CONFIG_PATH) -> Config:
         paths=paths,
         training=training,
         inference=Inference(**raw["inference"]),
-        curvature=Curvature(**raw["curvature"]),
+        curvature=Curvature(crooked_threshold=raw["curvature"]["crooked_threshold"]),
         color=color,
         defects=Defects(**raw["defects"]),
         grading=Grading(**raw["grading"]),

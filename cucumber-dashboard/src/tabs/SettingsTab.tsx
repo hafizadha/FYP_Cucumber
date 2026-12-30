@@ -191,7 +191,6 @@ export function SettingsTab() {
         description="ratio = RMS perpendicular deviation / tip-to-tip chord. Grade A at or below the crooked threshold. Grade B above it."
       >
         <Num label="Crooked threshold" value={cu.crookedThreshold} onChange={(v) => set('curvature', 'crookedThreshold', v)} step={0.01} min={0} max={1} />
-        <Num label="Smoothing window (px)" value={cu.smoothWindow} onChange={(v) => set('curvature', 'smoothWindow', v)} step={1} min={1} max={51} />
       </Section>
 
       <Section

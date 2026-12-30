@@ -2,7 +2,7 @@ import type { ConnectionSettings, ThresholdSettings } from '../types'
 
 export const DEFAULT_THRESHOLDS: ThresholdSettings = {
   inference: { imgsz: 1024, conf: 0.8, iou: 0.7, retinaMasks: true },
-  curvature: { crookedThreshold: 0.2, smoothWindow: 9 },
+  curvature: { crookedThreshold: 0.2 },
   colour: {
     glareSatMax: 40,
     glareValMin: 150,

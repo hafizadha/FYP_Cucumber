@@ -4,7 +4,6 @@ DEFAULT_THRESHOLDS = {
     "inference": {"imgsz": 1024, "conf": 0.8, "iou": 0.7, "retinaMasks": True},
     "curvature": {
         "crookedThreshold": 0.2,
-        "smoothWindow": 9,
     },
     "colour": {
         "glareSatMax": 40,

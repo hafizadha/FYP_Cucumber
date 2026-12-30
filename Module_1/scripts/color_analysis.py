@@ -1,7 +1,4 @@
-"""Grade cucumber colour using HSV and Lab values.
 
-Ignore glare, find yellow pixels inside the cucumber mask, and use the
-yellow percentage to assign A, B, or C."""
 from __future__ import annotations
 
 import cv2
@@ -41,21 +38,6 @@ def classify( hsv: np.ndarray, lab: np.ndarray, cfg: Config ) -> tuple[np.ndarra
 
 
 def grade_cucumber(roi_bgra: np.ndarray, cfg: Config = _DEFAULT_CFG) -> dict:
-    """Grade a cucumber crop by surface colour.
-
-    Args:
-        roi_bgra: BGRA crop; the alpha channel is the cucumber mask
-            (255 = cucumber, 0 = background).
-
-    Returns:
-        dict with keys ``grade`` ("A"/"B"/"C"), ``green_pct``, ``yellow_pct``,
-        and ``glare_pct`` (invalid). ``green + yellow`` sum to 100 over the
-        analysable surface.
-
-    Raises:
-        ValueError: if the mask is empty or the glare fraction exceeds the
-            rejection threshold (colour analysis unreliable).
-    """
     if roi_bgra.ndim != 3 or roi_bgra.shape[2] != 4:
         raise ValueError("Expected a BGRA image (alpha channel = cucumber mask)")
 
@@ -119,12 +101,6 @@ def _hue_zone_overlay(
     B: np.ndarray,
     cfg: Config = _DEFAULT_CFG,
 ) -> np.ndarray:
-    """Render an RGB overlay colour-coding each pixel's zone.
-
-    ``L``/``A``/``B`` are the CIELAB channels (uint8); only ``B`` (b*) is used
-    for the yellow confirmation. The hue gating itself uses HSV (see
-    :func:`grade_cucumber`).
-    """
     mask = np.asarray(mask, dtype=bool)
     hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
     lab = cv2.merge([L, A, B])

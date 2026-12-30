@@ -110,7 +110,8 @@ class RecordStore:
         colour = record.get("colour") or {}
         defects = record.get("defects") or {}
         pick = record.get("pick") or {}
-        has_pick = bool(pick)
+        # ROS sends zero placeholders when no base-frame grasp is available.
+        has_pick = bool(pick) and "no_grasp" not in (record.get("flags") or [])
 
         values = (
             str(record["id"]),

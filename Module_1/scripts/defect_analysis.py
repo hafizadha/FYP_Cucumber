@@ -21,35 +21,18 @@ def get_defect_model(cfg: Config = _DEFAULT_CFG) -> YOLO:
 
 
 def _categorize(rot_pct: float, scar_pct: float, cfg: Config) -> str:
+
     defect_settings = cfg.defects
-    if rot_pct > defect_settings.rot_grade_a_pct or scar_pct > defect_settings.scar_grade_b_pct:
+    if rot_pct > defect_settings.rot_grade_a_pct or scar_pct > defect_settings.scar_grade_b_pct: 
         return "C"
     if scar_pct <= defect_settings.scar_grade_a_pct:
         return "A"
     return "B"
 
 
-def analyze_defects(
-    roi_bgr: np.ndarray,
-    cuke_mask: np.ndarray,
-    model: YOLO,
-    cfg: Config = _DEFAULT_CFG,
-    include_vis: bool = False,
+def analyze_defects(roi_bgr: np.ndarray,cuke_mask: np.ndarray,model: YOLO,cfg: Config = _DEFAULT_CFG,include_vis: bool = False,
 ) -> dict:
-    """Detect and score defects on a cucumber ROI crop.
 
-    Args:
-        roi_bgr: BGR crop of the cucumber (same size as ``cuke_mask``).
-        cuke_mask: boolean cucumber mask for the crop.
-        model: loaded YOLO defect segmentation model.
-        include_vis: when true, also return the annotated inference image
-            (``vis``). Scoring logic is unchanged; this only attaches a render.
-
-    Returns:
-        dict with keys ``category`` (A/B/C), ``rot_pct`` and
-        ``scar_pct`` (percent of cucumber surface area). Adds ``vis`` (BGR
-        annotated crop) when requested and rot or scar overlaps the cucumber.
-    """
     cuke_mask = np.asarray(cuke_mask, dtype=bool)
     cucumber_area = int(cuke_mask.sum())
 
@@ -63,7 +46,7 @@ def analyze_defects(
     )[0]
     detections = sv.Detections.from_ultralytics(result)
 
-    # Union masks per class so overlapping detections are counted once.
+    # Union masks for each class so if overlap, detection only count twice
     rot_mask = np.zeros_like(cuke_mask)
     scar_mask = np.zeros_like(cuke_mask)
 
@@ -76,7 +59,7 @@ def analyze_defects(
             elif class_id == CLASS_SCAR:
                 scar_mask |= defect_mask
 
-    # Rot takes priority over scar where the classes overlap.
+    # If rot and scar overlap, rot takes oveer
     scar_mask &= ~rot_mask
 
     rot_pct = (float(rot_mask.sum()) / cucumber_area * 100.0) if cucumber_area else 0.0

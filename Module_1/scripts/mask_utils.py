@@ -1,4 +1,4 @@
-"""Keep the largest part of a cucumber mask and fill holes inside it."""
+#CV Technique: Keep the largest part of a cucumber mask and fill holes inside it
 from __future__ import annotations
 
 import numpy as np

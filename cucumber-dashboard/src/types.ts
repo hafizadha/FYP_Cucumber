@@ -76,7 +76,6 @@ export interface InferenceSettings {
 
 export interface CurvatureSettings {
   crookedThreshold: number
-  smoothWindow: number
 }
 
 export interface ColourSettings {

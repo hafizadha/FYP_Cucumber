@@ -1,19 +1,8 @@
-# ─────────────────────────────────────────────────────────────────────────────
-# Module 1 — central configuration (single source of truth)
-#
-# Model weights, dataset paths, inference parameters and every grading
-# threshold live here so they can be calibrated in one place (FYP 2).
-#
-# Paths are resolved relative to the repository root (the folder that contains
-# Module_1/, Module_2/, docs/ ...).
-# ─────────────────────────────────────────────────────────────────────────────
 
 paths:
   weights:
     cucumber_seg: models/cuke_seg.pt
     defect_seg: models/defect_seg.pt
-  input_images: Module_1/images/input_images
-  output_dir: Module_1/images/output
 
 training:
   project_dir: models/training_runs
@@ -30,40 +19,30 @@ inference:
   iou: 0.7
   retina_masks: true
 
-# Curvature — ratio = RMS perpendicular deviation of the longest Skan path
-# from its endpoint chord, divided by chord length.
-# Grade A (STRAIGHT) at or below the threshold, Grade B (CROOKED) above it.
 curvature:
   crooked_threshold: 0.2
-  # Retained for compatibility with existing configuration files.
-  smooth_window: 9
 
-# Colour — HSV two-zone gating + CIELAB confirmation (see docs/Viva_Defense/04_HSV_Color_Analysis.md).
-# OpenCV hue is in [0, 179]; saturation/value in [0, 255]; Lab a*/b* are centred
-# (uint8 - 128), so neutral = 0.
 color:
-  # --- invalid zone (excluded from colour percentages) ---
+  # HSV Glare Zone (White)
   glare_sat_max: 40          # glare: saturation <= 40 AND value >= 150
   glare_val_min: 150
 
-  # --- yellow hue band (lower bound excludes red/orange, H 0-11) ---
+  # HSV Yellow Zone
   yellow_h_min: 12          # core yellow: 12 <= H < 40 AND S >= 50 AND b* > yellow_b_min
   yellow_core_h_max: 40
   yellow_core_s_min: 50
   yellow_border_h_max: 55   # border yellow-green: 40 <= H < 55 AND S >= 100 AND b* > yellow_b_min
   yellow_border_s_min: 100
 
-  # --- CIELAB confirmation ---
+  # CIELAB
   yellow_b_min: 20          # b* floor: keeps green skin (b* ~1-9) out while yellow (b* > 40) passes
 
-  # --- mask pre-processing ---
   edge_erode: 1              # erode mask border by N px (kills anti-aliased edges)
-
   grade_a_yellow_pct: 5    # yellow_pct <= 5 -> grade A
   grade_b_yellow_pct: 33   # yellow_pct < 33 -> grade B; else grade C
   glare_reject_pct: 40     # reject image if unreliable (glare+shadow) exceeds 40%
 
-# Defects — YOLOv11 segmentation of rot / scars, scored as % of surface area.
+# Defects 
 defects:
   imgsz: 1024
   conf: 0.25                 # lower threshold: defects are small objects
