@@ -1,0 +1,36 @@
+{
+  "checkpoint": "models/defect_seg.pt",
+  "sha256": "531fda799f9cccc71f3d0b4d6f59d2032184d4868b68b84366d085a33acb9529",
+  "ultralytics_version": "8.4.51",
+  "checkpoint_date": "2026-09-12T15:51:57.103360",
+  "recorded_epochs": 93,
+  "matching_epochs_for_checkpoint_metrics": [
+    53
+  ],
+  "training_arguments": {
+    "model": "yolo11s-seg.pt",
+    "name": "defects_seg",
+    "imgsz": 1024,
+    "epochs": 250,
+    "batch": 8,
+    "patience": 40,
+    "seed": 0,
+    "optimizer": "auto"
+  },
+  "checkpoint_train_metrics": {
+    "metrics/precision(B)": 0.76082,
+    "metrics/recall(B)": 0.71489,
+    "metrics/mAP50(B)": 0.78535,
+    "metrics/mAP50-95(B)": 0.57096,
+    "metrics/precision(M)": 0.76623,
+    "metrics/recall(M)": 0.72417,
+    "metrics/mAP50(M)": 0.78702,
+    "metrics/mAP50-95(M)": 0.52332,
+    "val/box_loss": 1.06312,
+    "val/seg_loss": 1.52744,
+    "val/cls_loss": 1.00915,
+    "val/dfl_loss": 1.05461,
+    "val/sem_loss": 0.0,
+    "fitness": 1.09428
+  }
+}

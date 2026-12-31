@@ -1,0 +1,36 @@
+{
+  "checkpoint": "models/cuke_seg.pt",
+  "sha256": "151729941360ed9a81b90872bcace1e2f00711cbad2fb076c5c46b1d65a574e3",
+  "ultralytics_version": "8.4.51",
+  "checkpoint_date": "2026-09-12T18:52:43.840156",
+  "recorded_epochs": 250,
+  "matching_epochs_for_checkpoint_metrics": [
+    227
+  ],
+  "training_arguments": {
+    "model": "yolo11s-seg.pt",
+    "name": "cucumber_seg-2",
+    "imgsz": 1024,
+    "epochs": 250,
+    "batch": 8,
+    "patience": 40,
+    "seed": 0,
+    "optimizer": "auto"
+  },
+  "checkpoint_train_metrics": {
+    "metrics/precision(B)": 0.93568,
+    "metrics/recall(B)": 0.90031,
+    "metrics/mAP50(B)": 0.9498,
+    "metrics/mAP50-95(B)": 0.85043,
+    "metrics/precision(M)": 0.94073,
+    "metrics/recall(M)": 0.90858,
+    "metrics/mAP50(M)": 0.95542,
+    "metrics/mAP50-95(M)": 0.86295,
+    "val/box_loss": 0.44648,
+    "val/seg_loss": 0.54653,
+    "val/cls_loss": 0.40241,
+    "val/dfl_loss": 0.9938,
+    "val/sem_loss": 0.0,
+    "fitness": 1.71338
+  }
+}
