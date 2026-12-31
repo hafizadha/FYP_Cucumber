@@ -1,0 +1,49 @@
+--- a/demo/config.yaml
++++ b/demo/config.yaml
+@@ -47,14 +47,14 @@
+   glare_val_min: 150
+ 
+   # --- yellow hue band (lower bound excludes red/orange, H 0-11) ---
+-  yellow_h_min: 12          # core yellow: 12 <= H < 40 AND S >= 50 AND b* > yellow_b_min
+-  yellow_core_h_max: 40
+-  yellow_core_s_min: 50
+-  yellow_border_h_max: 55   # border yellow-green: 40 <= H < 55 AND S >= 100 AND b* > yellow_b_min
+-  yellow_border_s_min: 100
++  yellow_h_min: 12
++  yellow_core_h_max: 27      # H 12–26: allow paler yellow on the lit skin
++  yellow_core_s_min: 35
++  yellow_border_h_max: 29    # H 27–28: require stronger saturation near green
++  yellow_border_s_min: 90
+ 
+   # --- CIELAB confirmation ---
+-  yellow_b_min: 20          # b* floor: keeps green skin (b* ~1-9) out while yellow (b* > 40) passes
++  yellow_b_min: 15           # minimum positive yellow-axis chroma
+ 
+   # --- mask pre-processing ---
+   edge_erode: 1              # erode mask border by N px (kills anti-aliased edges)
+--- a/demo/demo_pipeline/color_analysis.py
++++ b/demo/demo_pipeline/color_analysis.py
+@@ -33,7 +33,7 @@
+         & (h < color_settings.yellow_border_h_max)
+         & (s >= color_settings.yellow_border_s_min)
+     )
+-    yellow = (core_yellow | border_yellow) & (b > color_settings.yellow_b_min)
++    yellow = (core_yellow | border_yellow) & (b > color_settings.yellow_b_min) & ~glare
+ 
+     return glare, yellow
+ 
+--- a/demo/demo_pipeline/grading.py
++++ b/demo/demo_pipeline/grading.py
+@@ -19,11 +19,7 @@
+     if "UNKNOWN" in (curvature_cat, color_grade, defects_cat):
+         flags.append("incomplete_analysis")
+ 
+-    if (
+-        curvature_cat == "CROOKED"
+-        or color_grade == "C"
+-        or defects_cat == "SEVERE"
+-    ):
++    if color_grade == "C" or defects_cat == "SEVERE":
+         return "C", flags
+ 
+     if (
