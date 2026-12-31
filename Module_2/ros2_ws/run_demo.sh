@@ -40,7 +40,7 @@ echo "[run_demo] Killing stale perception/camera processes..."
 # Every node this stack can leave behind — missing entries here leak ~1 GB per
 # rerun (torch/CUDA contexts are large), so the whole set is cleared.
 for pat in cucumber_seg_node cucumber_analysis_node cucumber_depth_node \
-           dashboard_bridge demo_controller \
+           dashboard_bridge sort_controller demo_controller \
            orbbec_camera_node robot_arm_controller ros_robot_controller move_group; do
   pkill -9 -f "${pat}" 2>/dev/null || true
 done
@@ -88,7 +88,7 @@ if [[ "${RUN_DEPTH}" != "true" ]]; then WITH_SORT="false"; fi
 CONTROLLER_ARGS+=("with_sort:=${WITH_SORT}")
 
 if [[ "${WITH_SORT}" == "true" && "${WITH_ARM}" == "true" ]]; then
-  echo "[run_demo] SORT ENABLED (demo_controller holds the 'scanning' pose)."
+  echo "[run_demo] SORT ENABLED (sort_controller holds the 'scanning' pose)."
 else
   echo "[run_demo] Sort DISABLED — pass with_sort:=true to move the arm after a grade."
 fi
@@ -106,7 +106,7 @@ LAUNCH_PID=$!
 
 CONTROLLER_PID=""
 if [[ "${WITH_ARM}" == "true" ]] && ros2 pkg prefix cocoabot_moveit_config >/dev/null 2>&1 && ros2 pkg prefix cucumber_control >/dev/null 2>&1; then
-  ros2 launch cucumber_control demo_controller.launch.py "${CONTROLLER_ARGS[@]}" </dev/null &
+  ros2 launch cucumber_control sort_controller.launch.py "${CONTROLLER_ARGS[@]}" </dev/null &
   CONTROLLER_PID=$!
 elif [[ "${WITH_ARM}" == "true" ]]; then
   echo "[run_demo] WARNING: arm packages unavailable; running vision only."

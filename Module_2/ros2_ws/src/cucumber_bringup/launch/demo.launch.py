@@ -92,7 +92,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument(
             "with_sort", default_value="true",
             description=(
-                "Run demo_controller (Week 3 grade->sort FSM). Requires the arm; "
+                "Run sort_controller (Week 3 grade->sort FSM). Requires the arm; "
                 "the controller holds the 'scanning' pose."
             ),
         ),
@@ -202,7 +202,7 @@ def generate_launch_description() -> LaunchDescription:
     except Exception:  # noqa: BLE001
         control_available = False
         print(
-            "[demo] cucumber_control not found; demo_controller skipped. "
+            "[demo] cucumber_control not found; sort_controller skipped. "
             "Build/source ros2_ws to enable with_sort."
         )
 
@@ -228,7 +228,7 @@ def generate_launch_description() -> LaunchDescription:
         ])
         actions.append(IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
-                os.path.join(control_share, "launch", "demo_controller.launch.py")
+                os.path.join(control_share, "launch", "sort_controller.launch.py")
             ),
             launch_arguments=controller_args.items(),
             condition=IfCondition(PythonExpression([
@@ -238,7 +238,7 @@ def generate_launch_description() -> LaunchDescription:
         ))
 
     # Startup readiness gate (system_ready)
-    # No motion happens (demo_controller, servo bridge) until every
+    # No motion happens (sort_controller, servo bridge) until every
     # required subsystem is up and this node publishes a latched 'true'.
     if control_available:
         require_arm = ParameterValue(

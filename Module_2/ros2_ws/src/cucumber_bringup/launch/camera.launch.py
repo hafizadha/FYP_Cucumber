@@ -1,23 +1,5 @@
 #!/usr/bin/env python3
-"""
-Bring up the Orbbec Astra/Gemini camera driver.
 
-Wraps a copy of ``orbbec_camera``'s ``gemini.launch.xml`` and exposes the
-arguments that matter for the grading pipeline. The copy adds ``respawn="true"``
-to the camera node: the Orbbec driver aborts (SIGABRT) while re-initialising
-after a USB disconnect, which kills the whole perception pipeline. Respawn lets
-the camera recover automatically once the USB link is back.
-
-The driver applies auto-exposure at startup but not auto white balance, so this
-file always calls ``set_auto_white_balance`` once the camera is up.
-
-Expected topics (namespace ``camera_name``):
-
-  * /camera/color/image_raw
-  * /camera/depth/image_raw
-  * /camera/color/camera_info
-  * TF: camera_link -> ... -> camera_color_optical_frame
-"""
 from __future__ import annotations
 
 from ament_index_python.packages import get_package_share_directory

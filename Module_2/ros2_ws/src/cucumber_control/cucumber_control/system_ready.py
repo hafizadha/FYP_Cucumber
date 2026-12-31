@@ -3,7 +3,7 @@
 
 Polls the subsystems that must be live before the arm is allowed to move and
 publishes a **latched** ``std_msgs/Bool`` on ``/cucumber/system_ready`` once
-every required component is up. ``demo_controller`` blocks on
+every required component is up. ``sort_controller`` blocks on
 that topic, and the real-servo bridge (``robot_arm_controller``) is started only
 after it flips.
 

@@ -23,7 +23,7 @@ setup(
     license="MIT",
     entry_points={
         "console_scripts": [
-            "demo_controller = cucumber_control.demo_controller:main",
+            "sort_controller = cucumber_control.sort_controller:main",
             "system_ready = cucumber_control.system_ready:main",
         ],
     },

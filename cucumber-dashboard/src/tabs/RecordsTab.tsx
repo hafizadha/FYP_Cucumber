@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Database, LoaderCircle, Search, Trash2, Upload } from 'lucide-react'
+import { Database, Download, LoaderCircle, Search, Trash2, Upload } from 'lucide-react'
 import { defectGradeLabel } from '../lib/defects'
 import type { Grade } from '../types'
 import { useRecordsStore } from '../store/records'
@@ -57,6 +57,33 @@ export function RecordsTab() {
       return true
     })
   }, [records, filterGrade, search])
+
+  const exportReport = () => {
+    const rows = [
+      [
+        'Timestamp', 'Curvature', 'Curvature ratio', 'Colour grade', 'Green %',
+        'Yellow %', 'Glare %', 'Defect grade', 'Rot %', 'Scar %', 'Confidence',
+        'Assigned grade',
+      ],
+      ...filtered.map(({ timestamp, curvature, colour, defects, confidence, grade }) => [
+        timestamp, normalizeCurvatureCategory(curvature.category), curvature.ratio,
+        colour.grade, colour.greenPct, colour.yellowPct, colour.glarePct,
+        defects.category, defects.rotPct, defects.scarPct, confidence, grade,
+      ]),
+    ]
+    const csv = rows.map((row) => row.map((value) => {
+      const text = String(value ?? '')
+      const safeText = typeof value === 'string' && /^[\s]*[=+@-]/.test(text) ? `'${text}` : text
+      return `"${safeText.replaceAll('"', '""')}"`
+    }).join(',')).join('\r\n')
+
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'grading-report.csv'
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 
   const checkedRecords = records.filter((record) => checkedIds.has(record.id))
   const hiddenCheckedCount = checkedRecords.length - filtered.filter((record) => checkedIds.has(record.id)).length
@@ -138,9 +165,18 @@ export function RecordsTab() {
           ))}
           <button
             type="button"
+            disabled={loading || deleting || filtered.length === 0}
+            onClick={exportReport}
+            title="Download the filtered records as CSV"
+            className="ml-auto inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-line px-2 py-1.5 text-xs font-medium text-muted transition hover:bg-surface-3 hover:text-fg disabled:opacity-40"
+          >
+            <Download className="h-3.5 w-3.5" /> Export CSV
+          </button>
+          <button
+            type="button"
             onClick={() => setUploadOpen(true)}
             aria-label="Upload a cucumber image for inference"
-            className="ml-auto inline-flex h-8 w-8 items-center justify-center rounded-md text-faint opacity-0 transition hover:bg-surface-3 hover:text-accent hover:opacity-100 focus-visible:opacity-100"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-faint opacity-0 transition hover:bg-surface-3 hover:text-accent hover:opacity-100 focus-visible:opacity-100"
           >
             <Upload className="h-3.5 w-3.5" />
           </button>

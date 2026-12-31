@@ -36,8 +36,8 @@ def generate_launch_description() -> LaunchDescription:
     ]
     node = Node(
         package="cucumber_control",
-        executable="demo_controller",
-        name="demo_controller",
+        executable="sort_controller",
+        name="sort_controller",
         output="screen",
         parameters=[
             params_file,

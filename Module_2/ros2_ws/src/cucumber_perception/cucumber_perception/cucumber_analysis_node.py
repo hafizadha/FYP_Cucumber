@@ -105,7 +105,7 @@ class CucumberAnalysisNode(Node):
         self.last_detection = 0.0
         # Freshest depth result: dict(x, y, z, tilt, frame, instance_id, t).
         self._last_depth: dict | None = None
-        # Scan latch mirrored from demo_controller.
+        # Scan latch mirrored from sort_controller.
         self.scan_enabled = True
 
         # ROS I/O
@@ -427,7 +427,7 @@ class CucumberAnalysisNode(Node):
             out.pick_xyz.z = float(grasp["z"])
             out.pick_angle_rad = float(grasp["tilt"])
         else:
-            # No fresh 3D point => no grasp target. demo_controller must not move.
+            # No fresh 3D point => no grasp target. sort_controller must not move.
             out.pick_xyz.x = out.pick_xyz.y = out.pick_xyz.z = 0.0
             out.pick_angle_rad = 0.0
             out.flags.append("no_grasp")

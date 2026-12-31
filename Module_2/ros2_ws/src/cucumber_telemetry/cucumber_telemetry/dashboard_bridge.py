@@ -8,6 +8,7 @@ ROS callbacks never wait for browser requests.
 """
 from __future__ import annotations
 
+import math
 import os
 import sys
 import threading
@@ -280,6 +281,22 @@ class DashboardBridge(Node):
 
     def _on_grade(self, msg: GradeResult) -> None:
         instance_id = str(msg.instance_id)
+        pick = {
+            "x": float(msg.pick_xyz.x),
+            "y": float(msg.pick_xyz.y),
+            "z": float(msg.pick_xyz.z),
+            "angle_rad": float(msg.pick_angle_rad),
+        }
+        coordinates = (pick["x"], pick["y"], pick["z"])
+        if (
+            "no_grasp" in msg.flags
+            or "invalid_pick" in msg.flags
+            or not all(math.isfinite(value) for value in coordinates)
+            or all(abs(value) < 1e-6 for value in coordinates)
+        ):
+            self.get_logger().info(f"Skipping dashboard record for {instance_id}: invalid grasp")
+            return
+
         stamp = msg.header.stamp
         with self._lock:
             curvature = self._curv.get(instance_id)
@@ -290,12 +307,6 @@ class DashboardBridge(Node):
             record_id = self._store.next_record_id(self._id_prefix)
             if not (self._store.is_deleted(record_id) or self._store.record_exists(record_id)):
                 break
-        pick = {
-            "x": float(msg.pick_xyz.x),
-            "y": float(msg.pick_xyz.y),
-            "z": float(msg.pick_xyz.z),
-            "angle_rad": float(msg.pick_angle_rad),
-        }
         image_blobs = {
             kind: (bytes(data), "image/png")
             for kind, data in (

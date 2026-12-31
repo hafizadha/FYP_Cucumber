@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""demo_controller — owns the grade -> sort loop.
+"""sort_controller — owns the grade -> sort loop.
 
 State machine::
 
@@ -59,7 +59,7 @@ STOPPED = "STOPPED"
 
 class DemoController(Node):
     def __init__(self) -> None:
-        super().__init__("demo_controller")
+        super().__init__("sort_controller")
 
         # Startup / shutdown. Sorting can be disabled without disabling homing.
         self._with_sort = bool(self.declare_parameter("with_sort", True).value)
@@ -276,10 +276,10 @@ class DemoController(Node):
 
     def run(self) -> None:
         if not self._wait_ready() or self._stop.is_set():
-            self.get_logger().error("System not ready; demo_controller idle.")
+            self.get_logger().error("System not ready; sort_controller idle.")
             return
         if not self._iface.wait_for_servers():
-            self.get_logger().error("Servers unavailable; demo_controller idle.")
+            self.get_logger().error("Servers unavailable; sort_controller idle.")
             return
         if self._start_pose not in HOME_POSES or self._stop_pose not in HOME_POSES:
             self.get_logger().error("Unknown start/stop pose; not moving.")

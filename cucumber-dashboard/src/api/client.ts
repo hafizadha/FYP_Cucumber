@@ -6,9 +6,7 @@ import type {
   LiveFrame,
   ThresholdSettings,
 } from '../types'
-import { buildAnalytics } from '../lib/analytics'
-import { DEFAULT_CONNECTION, DEFAULT_THRESHOLDS } from '../lib/defaults'
-import { MOCK_RECORDS } from './mockData'
+import { DEFAULT_CONNECTION } from '../lib/defaults'
 
 export type LiveEvent =
   | { type: 'connect' }
@@ -25,102 +23,6 @@ export interface CucumberApi {
   getThresholds(): Promise<ThresholdSettings>
   updateThresholds(settings: ThresholdSettings): Promise<void>
   subscribeLive(cb: (event: LiveEvent) => void): () => void
-}
-
-const delay = (ms: number) => new Promise((r) => setTimeout(r, ms))
-
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(reader.error ?? new Error('Could not read image'))
-    reader.readAsDataURL(file)
-  })
-}
-
-function hashString(value: string): number {
-  let hash = 0
-  for (let i = 0; i < value.length; i += 1) {
-    hash = (hash * 31 + value.charCodeAt(i)) >>> 0
-  }
-  return hash
-}
-
-let uploadCounter = 0
-
-async function inferLocally(image: File): Promise<CucumberRecord[]> {
-  const dataUrl = await readFileAsDataUrl(image)
-  await delay(1400)
-  const base =
-    MOCK_RECORDS[hashString(`${image.name}:${image.size}`) % MOCK_RECORDS.length]
-  uploadCounter += 1
-  return [
-    {
-      ...base,
-      id: `cuke_up_${Date.now().toString(36)}_${uploadCounter.toString(36)}`,
-      timestamp: new Date().toISOString(),
-      pick: undefined,
-      armStatus: undefined,
-      images: { roi: dataUrl },
-    },
-  ]
-}
-
-export function createMockApi(): CucumberApi {
-  let thresholds: ThresholdSettings = DEFAULT_THRESHOLDS
-  const deleted = new Set<string>()
-
-  return {
-    async listRecords() {
-      await delay(350)
-      return MOCK_RECORDS.filter((r) => !deleted.has(r.id))
-    },
-    async getAnalytics(days) {
-      await delay(250)
-      return buildAnalytics(
-        MOCK_RECORDS.filter((r) => !deleted.has(r.id)),
-        days,
-      )
-    },
-    async deleteRecord(id) {
-      await delay(120)
-      deleted.add(id)
-    },
-    inferImage: inferLocally,
-    async getThresholds() {
-      await delay(120)
-      return { ...thresholds }
-    },
-    async updateThresholds(settings) {
-      await delay(120)
-      thresholds = { ...settings }
-    },
-    subscribeLive(cb) {
-      cb({ type: 'connect' })
-      cb({ type: 'arm', status: 'IDLE' })
-
-      // Rotate through the mock records to simulate freshly-graded cucumbers.
-      let i = 0
-      const gradeTimer = window.setInterval(() => {
-        const record = MOCK_RECORDS[i % MOCK_RECORDS.length]
-        i += 1
-        cb({
-          type: 'grade',
-          record: { ...record, timestamp: new Date().toISOString() },
-        })
-        cb({ type: 'arm', status: 'SORTING' })
-      }, 4000)
-
-      const armTimer = window.setInterval(() => {
-        cb({ type: 'arm', status: 'GRADING' })
-      }, 4000)
-
-      return () => {
-        window.clearInterval(gradeTimer)
-        window.clearInterval(armTimer)
-      }
-    },
-  }
 }
 
 function httpBase(value: string): string {
@@ -215,6 +117,8 @@ export function createHttpApi(connection: ConnectionSettings): CucumberApi {
             if (state.armStatus === 'IDLE') lastGrade = state.latestGradeId ?? null
           }
           cb({ type: 'frame', frame: state.frame ?? { url: null, instanceIds: [] } })
+
+          
           let graded = false
           if (!state.latestGradeId) lastGrade = null
           if (state.latestGradeId && state.latestGradeId !== lastGrade) {
@@ -247,23 +151,12 @@ export function createHttpApi(connection: ConnectionSettings): CucumberApi {
   }
 }
 
-let _config: ConnectionSettings = DEFAULT_CONNECTION
-let _api: CucumberApi | null = null
+let api = createHttpApi(DEFAULT_CONNECTION)
 
 export function configureApi(connection: ConnectionSettings): void {
-  _config = { ...connection }
-  _api =
-    import.meta.env.VITE_USE_MOCK === 'true'
-      ? createMockApi()
-      : createHttpApi(_config)
+  api = createHttpApi(connection)
 }
 
 export function getApi(): CucumberApi {
-  if (!_api) {
-    _api =
-      import.meta.env.VITE_USE_MOCK === 'true'
-        ? createMockApi()
-        : createHttpApi(_config)
-  }
-  return _api
+  return api
 }
