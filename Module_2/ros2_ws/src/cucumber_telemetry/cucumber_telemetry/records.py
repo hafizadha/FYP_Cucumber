@@ -16,11 +16,6 @@ from datetime import datetime, timezone
 ARM_IDLE = "IDLE"
 ARM_GRADING = "GRADING"
 ARM_SORTING = "SORTING"
-ARM_ERROR = "ERROR"
-
-# Dashboard raises only these two; Extra ROS flags (e.g. no_grasp) are kept as
-# free-form strings and rendered as pills by the UI.
-KNOWN_FLAGS = ("low_confidence", "incomplete_analysis")
 
 
 def safe_number(value, default: float = 0.0) -> float:

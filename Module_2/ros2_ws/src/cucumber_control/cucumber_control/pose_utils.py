@@ -3,9 +3,6 @@ from __future__ import annotations
 
 import math
 
-# Grade string -> planning-scene bin object id (see moveit_interface).
-GRADE_TO_BIN = {"A": "grade_a", "B": "grade_b", "C": "grade_c"}
-
 # End-effector pointing straight down (roll = pi) with identity yaw. Adjust the
 # roll via the ``grasp_roll`` param if the TCP frame convention differs.
 DOWN_ROLL = math.pi
@@ -29,17 +26,6 @@ def rpy_to_quaternion(
 def down_yaw_quaternion(yaw: float, roll: float = DOWN_ROLL) -> tuple[float, float, float, float]:
     """Gripper-down orientation rotated by ``yaw`` about the base Z axis."""
     return rpy_to_quaternion(roll, 0.0, yaw)
-
-
-def offset_position(
-    x: float, y: float, z: float, dx: float, dy: float, dz: float,
-) -> tuple[float, float, float]:
-    return (x + dx, y + dy, z + dz)
-
-
-def grade_to_bin(grade: str, mapping: dict | None = None) -> str | None:
-    """Map a grade string ('A'/'B'/'C') to a bin id, or ``None`` if unknown."""
-    return (mapping or GRADE_TO_BIN).get(str(grade).strip().upper())
 
 
 def is_valid_pick(x: float, y: float, z: float, eps: float = 1e-6) -> bool:
@@ -73,7 +59,7 @@ def actionable_grade(
         return False, "no_grasp"
     if confidence < conf_floor:
         return False, "low_confidence"
-    if grade_to_bin(grade) is None:
+    if str(grade).strip().upper() not in {"A", "B", "C"}:
         return False, "unknown_grade"
     if not is_valid_pick(x, y, z):
         return False, "invalid_pick"

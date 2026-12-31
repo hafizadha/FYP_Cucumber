@@ -103,7 +103,7 @@ class CucumberAnalysisNode(Node):
         # State
         self._latched = False
         self.last_detection = 0.0
-        # Freshest depth result: dict(x, y, z, tilt, frame, instance_id, t).
+        # Freshest depth result: dict(x, y, z, tilt, frame, t).
         self._last_depth: dict | None = None
         # Scan latch mirrored from sort_controller.
         self.scan_enabled = True
@@ -181,7 +181,6 @@ class CucumberAnalysisNode(Node):
             "z": float(msg.centroid_xyz.z),
             "tilt": float(msg.tilt_angle_rad),
             "frame": msg.header.frame_id,
-            "instance_id": msg.instance_id,
             "t": time.monotonic(),
         }
 

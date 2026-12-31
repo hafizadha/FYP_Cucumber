@@ -50,12 +50,6 @@ HOME_POSES = {
     "scanning": [math.radians(d) for d in (0, 62, -69, -65, 0, 0)],
 }
 
-# FSM states.
-INIT = "INIT"
-SCANNING = "SCANNING"
-SORTING = "SORTING"
-STOPPED = "STOPPED"
-
 
 class DemoController(Node):
     def __init__(self) -> None:
@@ -156,7 +150,6 @@ class DemoController(Node):
         self._grade_sub = self.create_subscription(
             GradeResult, self._grade_topic, self._on_grade, 10
         )
-        self._state = INIT
 
         # Latched startup gate (system_ready).
         self._ready = False
@@ -309,12 +302,10 @@ class DemoController(Node):
                 # Ignore any grade queued before startup/homing finished.
                 self._grade = None
                 while rclpy.ok() and not self._stop.is_set():
-                    self._state = SCANNING
                     self.set_scan(True)
                     grade = self._wait_for_grade()
                     if grade is None:
                         break
-                    self._state = SORTING
                     self.set_scan(False)
                     self.sort(grade)
                     if self._stop.is_set() or not self._iface.motion_settled:
@@ -328,7 +319,6 @@ class DemoController(Node):
             rclpy.spin_once(self, timeout_sec=0.1)
 
     def shutdown_arm(self) -> bool:
-        self._state = STOPPED
         if not self._at_start or not rclpy.ok():
             return True
         if self._with_sort:
