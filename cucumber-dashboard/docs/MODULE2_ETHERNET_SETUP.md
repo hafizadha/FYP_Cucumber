@@ -79,8 +79,7 @@ If `ufw` is inactive, no action is needed.
   `ultralytics`, plus `scikit-image`, `skan`, `supervision`
 - Module 1 weights: `models/cuke_seg.pt`
 - The full `FYP_Cucumber` tree on the robot (`Module_1` **and** `Module_2`).
-  The telemetry bridge discovers the repo root from `Module_1/scripts/config.py`
-  to read thresholds and the analysis PNGs.
+  The telemetry bridge sends grading measurements and inspection images to the dashboard backend.
 
 Check the analytics deps:
 
@@ -106,15 +105,21 @@ ros2 pkg executables cucumber_telemetry     # -> dashboard_bridge
 
 ### Start the demo and dashboard
 
-Build the frontend on the robot and install the Python dashboard dependencies
-using the [dashboard startup instructions](../README.md). Then launch the demo
-from the ROS workspace to start the physical arm and sorting controller.
+Build the frontend and install the backend dependencies using the
+[dashboard startup instructions](../README.md). From `cucumber-dashboard`
+on the robot, start the backend before launching ROS:
+
+```bash
+DASHBOARD_HOST=0.0.0.0 npm run server
+```
+
+In a second terminal on the robot, launch the physical demo from the ROS workspace:
 
 ```bash
 ./run_demo.sh
 ```
 
-On the laptop, open `http://192.168.50.10:8000/`. FastAPI serves the dashboard
-and API at that address. The laptop only needs a browser. To check connectivity,
-request `http://192.168.50.10:8000/health`. A fresh annotated image on
-`/cucumber/vis_frame` produces a versioned JPEG URL in the response.
+On the laptop, open `http://192.168.50.10:8000/`. The ROS bridge sends
+telemetry to the robot's local dashboard backend. To run the backend on the
+laptop, start it there with `DASHBOARD_HOST=0.0.0.0 npm run server` and set
+`DASHBOARD_API_URL=http://<laptop-ip>:8000` on the robot before launching ROS.

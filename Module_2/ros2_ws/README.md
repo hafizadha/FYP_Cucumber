@@ -71,7 +71,10 @@ ros2 run cucumber_telemetry dashboard_bridge --ros-args \
   --params-file src/cucumber_telemetry/config/telemetry.yaml
 ```
 
-Saves grading records and serves the HTTP API on port `8000` by default. With the frontend built, open `http://localhost:8000/` on the same machine or use the robot's IP from the laptop. If another local process already uses port 8000, append `-p http_port:=8001` and use that port in the browser.
+Sends ROS telemetry to the dashboard backend. Start `npm run server` in
+`cucumber-dashboard` separately. The bridge defaults to
+`http://127.0.0.1:8000`. Set `DASHBOARD_API_URL` in the robot shell to send to
+another host or port.
 
 ### `system_ready`
 

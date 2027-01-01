@@ -1,25 +1,6 @@
-# cucumber_telemetry — dashboard_bridge configuration.
-#
-# The bridge turns the ROS grading topics into the HTTP contract of
-# the laptop dashboard (cucumber-dashboard). Override any value on the command
-# line, e.g.:
-#   ros2 run cucumber_telemetry dashboard_bridge --ros-args -p http_port:=8080
-#
-# Laptop side (dashboard Settings tab):
-#   API base URL  = http://<robot-ip>:8000
+# Sends to DASHBOARD_API_URL (default http://127.0.0.1:8000).
 /dashboard_bridge:
   ros__parameters:
-    # ── server ────────────────────────────────────────────────────────────────
-    # 0.0.0.0 binds every interface for dashboard clients.
-    bind_host: "0.0.0.0"
-    http_port: 8000
-    # Empty => use the address requested by the browser.
-    public_host: ""
-    # Browser origins allowed by CORS (the dashboard dev server is :5173).
-    cors_origins: ["*"]
-
-    # ── history / media ───────────────────────────────────────────────────────
-    # Maximum number of newest records returned by GET /records.
     history_max: 200
     jpeg_quality: 70
     # Downscale the browser preview before encoding. 0 = source width.
@@ -38,10 +19,4 @@
     colour_topic: /cucumber/colour_result
     scan_enable_topic: /cucumber/scan_enable
 
-    # ── storage ───────────────────────────────────────────────────────────────
-    # SQLite database for grade records and PNGs received from ROS.
-    # Empty => dashboard's CUCUMBER_DB_PATH or cucumber-dashboard/server/data/cucumber.db.
-    database_path: ""
-    # Empty => <repo>/Module_1/config.yaml (settings GET/PUT source of truth).
-    config_path: ""
     record_id_prefix: "cuke"

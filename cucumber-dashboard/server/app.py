@@ -1,7 +1,14 @@
 from __future__ import annotations
 
+import base64
+import binascii
 import logging
-from contextlib import asynccontextmanager
+import re
+import threading
+import time
+from typing import Literal
+
+from pydantic import BaseModel
 
 from fastapi import (
     FastAPI,
@@ -18,41 +25,56 @@ from starlette.concurrency import run_in_threadpool
 from .analytics import computeAnalytics
 from .config import REPO_ROOT, Settings, loadSettings
 from .db import RecordStore
-from .defaults import DEFAULT_THRESHOLDS
 from .inference import (
     CucumberInferencer,
     InferenceError,
     InferenceUnavailable,
     NoCucumberDetected,
 )
-from .robot_sync import RobotSync
+from .thresholds import loadThresholds, saveThresholds
 
 logger = logging.getLogger("cucumber-dashboard")
+
+
+class LiveTelemetry(BaseModel):
+    armStatus: Literal["IDLE", "GRADING", "SORTING", "ERROR"]
+    instanceIds: list[str]
+    jpeg: str | None = None
+
+
+class RecordTelemetry(BaseModel):
+    record: dict
+    images: dict[str, str]
+
+
+def _decodeImage(encoded: str) -> bytes:
+    if len(encoded) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Telemetry image is too large.")
+    try:
+        return base64.b64decode(encoded, validate=True)
+    except (ValueError, binascii.Error) as error:
+        raise HTTPException(status_code=422, detail="Malformed telemetry image.") from error
 
 
 def create_app(
     settings: Settings | None = None,
     *,
     store: RecordStore | None = None,
-    telemetry=None,
     corsOrigins: list[str] | None = None,
 ) -> FastAPI:
     settings = settings or loadSettings()
     store = store if store is not None else RecordStore(settings.databasePath)
-    robotSync = None if telemetry is not None else RobotSync(settings, store)
     inferencer = CucumberInferencer(settings.projectRoot)
+    thresholdPath = settings.projectRoot / "Module_1" / "config.yaml"
+    lock = threading.Lock()
+    lastHeartbeat = float("-inf")
+    lastGradeId = None
+    armStatus = "IDLE"
+    instanceIds: list[str] = []
+    previewJpeg: bytes | None = None
+    previewVersion = 0
 
-    @asynccontextmanager
-    async def lifespan(application: FastAPI):
-        if robotSync is not None:
-            robotSync.start()
-        try:
-            yield
-        finally:
-            if robotSync is not None:
-                robotSync.stop()
-
-    application = FastAPI(title="cucumber dashboard", lifespan=lifespan)
+    application = FastAPI(title="cucumber dashboard")
     application.add_middleware(
         CORSMiddleware,
         allow_origins=["*"] if corsOrigins is None else corsOrigins,
@@ -63,24 +85,62 @@ def create_app(
     def mediaBase(request: Request) -> str:
         return settings.publicBaseUrl or str(request.base_url).rstrip("/")
 
+    @application.post("/telemetry/live", status_code=204)
+    def receiveLive(payload: LiveTelemetry) -> Response:
+        nonlocal lastHeartbeat, armStatus, instanceIds, previewJpeg, previewVersion
+        jpeg = _decodeImage(payload.jpeg) if payload.jpeg else None
+        if jpeg is not None and not jpeg.startswith(b"\xff\xd8"):
+            raise HTTPException(status_code=422, detail="Expected a JPEG preview.")
+        with lock:
+            lastHeartbeat = time.monotonic()
+            armStatus = payload.armStatus
+            instanceIds = payload.instanceIds
+            if previewJpeg != jpeg:
+                previewVersion += 1
+                previewJpeg = jpeg
+        return Response(status_code=204)
+
+    @application.post("/telemetry/records", status_code=204)
+    def receiveRecord(payload: RecordTelemetry) -> Response:
+        nonlocal lastGradeId
+        recordId = payload.record.get("id")
+        if not isinstance(recordId, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,160}", recordId):
+            raise HTTPException(status_code=422, detail="Invalid telemetry record ID.")
+        if not set(payload.images) <= {"roi", "colorOverlay", "curvatureOverlay", "defects"}:
+            raise HTTPException(status_code=422, detail="Invalid telemetry image type.")
+        images = {}
+        for kind, encoded in payload.images.items():
+            imageBytes = _decodeImage(encoded)
+            if not imageBytes.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise HTTPException(status_code=422, detail="Expected a PNG inspection image.")
+            images[kind] = (imageBytes, "image/png")
+        with lock:
+            if not store.isDeleted(recordId):
+                try:
+                    if not store.recordExists(recordId):
+                        store.addRecord(payload.record, images)
+                except (AttributeError, KeyError, TypeError, ValueError) as error:
+                    raise HTTPException(status_code=422, detail="Invalid grading record.") from error
+                lastGradeId = recordId
+        return Response(status_code=204)
+
     @application.get("/health")
     def health(request: Request, include_records: bool = True) -> dict:
-        liveStatus = {"robotConnected": False, "armStatus": "IDLE", "frame": None, "latestGradeId": None}
-        if telemetry is not None:
-            liveStatus.update(telemetry.live_state(mediaBase(request)))
-            liveStatus["robotConnected"] = True
-        elif robotSync.client.configured:
-            try:
-                liveStatus.update(robotSync.liveState())
-                liveStatus["robotConnected"] = True
-            except (OSError, ValueError, KeyError):
-                pass
-        status = {
-            **liveStatus,
-            "ok": True,
-            "robot": settings.robotApiBaseUrl or None,
-            "inference": inferencer.available(),
-        }
+        with lock:
+            connected = time.monotonic() - lastHeartbeat <= 4.0
+            frame = {
+                "url": f"{mediaBase(request)}/media/live.jpg?v={previewVersion}",
+                "instanceIds": instanceIds,
+            } if connected and previewJpeg is not None else None
+            status = {
+                "robotConnected": connected,
+                "armStatus": armStatus if connected else "IDLE",
+                "frame": frame,
+                "latestGradeId": lastGradeId,
+                "ok": True,
+                "robot": None,
+                "inference": inferencer.available(),
+            }
         if include_records:
             status["records"] = store.count()
         return status
@@ -108,38 +168,20 @@ def create_app(
 
     @application.get("/settings/thresholds")
     def get_thresholds() -> dict:
-        if telemetry is not None:
-            return telemetry.get_thresholds()
-        if robotSync.client.configured:
-            try:
-                return robotSync.client.getJson("/settings/thresholds")
-            except Exception as error:
-                raise HTTPException(
-                    status_code=502, detail=f"Robot settings unavailable: {error}"
-                ) from error
-        return DEFAULT_THRESHOLDS
+        with lock:
+            return loadThresholds(thresholdPath)
 
     @application.put("/settings/thresholds")
     def put_thresholds(payload: dict) -> dict:
-        if telemetry is not None:
-            try:
-                telemetry.set_thresholds(payload)
-            except Exception as error:
-                logger.exception("Failed to save robot thresholds")
-                raise HTTPException(status_code=500, detail="Could not save thresholds.") from error
-            return {"ok": True}
-        if robotSync.client.configured:
-            try:
-                robotSync.client.putJson("/settings/thresholds", payload)
-            except Exception as error:
-                raise HTTPException(
-                    status_code=502, detail=f"Robot settings unavailable: {error}"
-                ) from error
-            return {"ok": True}
-        return {
-            "ok": False,
-            "detail": "Robot is not configured; settings were not persisted.",
-        }
+        if not thresholdPath.is_file():
+            return {"ok": False, "detail": "Module 1 configuration is unavailable."}
+        try:
+            with lock:
+                saveThresholds(thresholdPath, payload)
+        except Exception as error:
+            logger.exception("Failed to save robot thresholds")
+            raise HTTPException(status_code=500, detail="Could not save thresholds.") from error
+        return {"ok": True}
 
     @application.post("/infer")
     async def infer(request: Request, image: UploadFile = File(...)):
@@ -179,20 +221,13 @@ def create_app(
 
     @application.get("/media/live.jpg")
     def live_frame():
-        if telemetry is not None:
-            imageBytes, mimeType = telemetry.live_jpeg(), "image/jpeg"
-            if imageBytes is None:
-                return Response(status_code=503)
-        else:
-            if not robotSync.client.configured:
-                return Response(status_code=503)
-            try:
-                imageBytes, mimeType = robotSync.client.getBytes("/media/live.jpg", timeout=2.0)
-            except OSError:
-                return Response(status_code=503)
+        with lock:
+            imageBytes = previewJpeg if time.monotonic() - lastHeartbeat <= 4.0 else None
+        if imageBytes is None:
+            return Response(status_code=503)
         return Response(
             content=imageBytes,
-            media_type=mimeType or "image/jpeg",
+            media_type="image/jpeg",
             headers={"Cache-Control": "no-store"},
         )
 

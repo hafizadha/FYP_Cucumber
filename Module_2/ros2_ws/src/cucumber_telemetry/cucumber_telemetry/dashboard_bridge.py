@@ -1,25 +1,21 @@
 #!/usr/bin/env python3
-"""ROS observation -> HTTP API for the cucumber dashboard.
-
-The dashboard polls GET /health, /records, /analytics and /media/live.jpg.
-Grading records and inspection images are persisted in SQLite. Settings and
-record deletion remain available via their existing REST endpoints.
-ROS callbacks never wait for browser requests.
-"""
+"""Forward ROS grading records and previews to the standalone dashboard API."""
 from __future__ import annotations
 
+import base64
+import json
 import math
+import queue
 import os
-import sys
 import threading
 import time
-from dataclasses import replace
-from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+from uuid import uuid4
 
 import cv2
 import numpy as np
 import rclpy
-import uvicorn
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
@@ -41,7 +37,6 @@ from cucumber_telemetry.records import (
     buildRecord,
     isoFromStamp,
 )
-from cucumber_telemetry.thresholds import loadThresholds, saveThresholds
 
 
 DEFAULT_LIVE_FRAME_TOPIC = "/cucumber/vis_frame"
@@ -60,16 +55,6 @@ def _selectLiveFrameTopic(configured: str) -> str:
     if _isRawImageTopic(topic):
         return topic
     return DEFAULT_LIVE_FRAME_TOPIC
-
-
-def _findRepoRoot() -> Path | None:
-    configured = os.environ.get("FYP_ROOT")
-    if configured:
-        return Path(configured).expanduser().resolve()
-    for parent in Path(__file__).resolve().parents:
-        if (parent / "cucumber-dashboard" / "server" / "app.py").is_file():
-            return parent
-    return None
 
 
 def _imgmsgToBgr(message: Image) -> np.ndarray | None:
@@ -100,34 +85,24 @@ class DashboardBridge(Node):
     def __init__(self) -> None:
         super().__init__("dashboard_bridge")
 
-        # Server
-        self.declare_parameter("bind_host", "0.0.0.0")
-        self.declare_parameter("http_port", 8000)
-        # Empty => use the address the browser connected to.
-        self.declare_parameter("public_host", "")
-        self.declare_parameter("cors_origins", ["*"])
         self.declare_parameter("history_max", 200)
         self.declare_parameter("jpeg_quality", 70)
         self.declare_parameter("preview_max_width", 640)
         self.declare_parameter("frame_throttle_hz", 15.0)
         self.declare_parameter("detection_stale_s", 2.0)
-
-        # Topics
         self.declare_parameter("live_frame_topic", DEFAULT_LIVE_FRAME_TOPIC)
         self.declare_parameter("detections_topic", "/cucumber/detections")
         self.declare_parameter("grade_topic", "/cucumber/grade_result")
         self.declare_parameter("curvature_topic", "/cucumber/curvature_result")
         self.declare_parameter("colour_topic", "/cucumber/colour_result")
         self.declare_parameter("scan_enable_topic", "/cucumber/scan_enable")
-
-        # Storage
-        # Empty => use the existing dashboard database path.
-        self.declare_parameter("database_path", "")
-        self.declare_parameter("config_path", "")
         self.declare_parameter("record_id_prefix", "cuke")
 
-        self._bindHost = str(self.get_parameter("bind_host").value)
-        self._httpPort = int(self.get_parameter("http_port").value)
+        self._dashboardUrl = os.environ.get(
+            "DASHBOARD_API_URL", "http://127.0.0.1:8000"
+        ).rstrip("/")
+        self._pendingRecords = queue.Queue(maxsize=200)
+        self._stopSender = threading.Event()
         self._jpegQuality = int(self.get_parameter("jpeg_quality").value)
         self._previewMaxWidth = int(self.get_parameter("preview_max_width").value)
         self._historyMax = int(self.get_parameter("history_max").value)
@@ -138,7 +113,6 @@ class DashboardBridge(Node):
         )
         self._detectionStaleS = float(self.get_parameter("detection_stale_s").value)
         self._idPrefix = str(self.get_parameter("record_id_prefix").value)
-        self._corsOrigins = list(self.get_parameter("cors_origins").value)
 
         configuredTopic = str(self.get_parameter("live_frame_topic").value)
         self._liveFrameTopic = _selectLiveFrameTopic(configuredTopic)
@@ -148,33 +122,6 @@ class DashboardBridge(Node):
                 f"using '{self._liveFrameTopic}' instead."
             )
 
-        repositoryRoot = _findRepoRoot()
-        if repositoryRoot is None:
-            raise RuntimeError("Dashboard source not found. Set FYP_ROOT to the repository root.")
-        dashboardDir = repositoryRoot / "cucumber-dashboard"
-        sys.path.insert(0, str(dashboardDir))
-        from server.app import create_app
-        from server.config import loadSettings
-        from server.db import RecordStore
-
-        publicHost = str(self.get_parameter("public_host").value).strip()
-        publicBase = f"http://{publicHost}:{self._httpPort}" if publicHost else ""
-        configPath = str(self.get_parameter("config_path").value).strip()
-        self._configPath = (
-            Path(configPath).expanduser() if configPath else repositoryRoot / "Module_1" / "config.yaml"
-        )
-        dbPath = str(self.get_parameter("database_path").value).strip()
-        settings = loadSettings()
-        settings = replace(
-            settings,
-            databasePath=Path(dbPath).expanduser() if dbPath else settings.databasePath,
-            publicBaseUrl=publicBase,
-            robotApiBaseUrl="",
-            historyLimit=self._historyMax,
-            projectRoot=repositoryRoot,
-        )
-        self._store = RecordStore(settings.databasePath)
-
         # State
         self._lock = threading.Lock()
         self._curvatureResults: dict[str, dict] = {}
@@ -182,10 +129,8 @@ class DashboardBridge(Node):
         self._liveFrame: np.ndarray | None = None
         self._liveFrameAt = 0.0
         self._liveFrameSeq = 0
-        self._liveJpeg: bytes | None = None
+        self._liveJpeg: str | None = None
         self._liveJpegSeq = -1
-        self._liveJpegLock = threading.Lock()
-        self._latestGradeId: str | None = None
         self._armStatus = ARM_IDLE
         self._instanceIds: list[str] = []
         self._lastDetection = 0.0
@@ -224,16 +169,9 @@ class DashboardBridge(Node):
 
         self.create_timer(1.0, self._tick)
 
-        self._app = create_app(settings, store=self._store, telemetry=self, corsOrigins=self._corsOrigins)
-        self._startServer()
-        self.get_logger().info(
-            f"Dashboard HTTP server listening on {self._bindHost}:{self._httpPort} "
-            f"| SQLite {settings.databasePath} | live feed {self._liveFrameTopic}"
-        )
-        if not (dashboardDir / "dist" / "index.html").is_file():
-            self.get_logger().warn(
-                "Dashboard web assets missing. Run npm ci && npm run build in cucumber-dashboard, then restart."
-            )
+        self._sender = threading.Thread(target=self._sendTelemetry, daemon=True)
+        self._sender.start()
+        self.get_logger().info(f"Sending ROS telemetry to {self._dashboardUrl}")
 
     # ROS callbacks
 
@@ -302,13 +240,9 @@ class DashboardBridge(Node):
             curvature = self._curvatureResults.get(instanceId)
             colour = self._colourResults.get(instanceId)
 
-        # The old relay imported IDs without advancing the local counter.
-        while True:
-            recordId = self._store.nextRecordId(self._idPrefix)
-            if not (self._store.isDeleted(recordId) or self._store.recordExists(recordId)):
-                break
+        recordId = f"{self._idPrefix}_{instanceId or uuid4().hex}"
         imageBlobs = {
-            kind: (bytes(data), "image/png")
+            kind: base64.b64encode(bytes(data)).decode("ascii")
             for kind, data in (
                 ("roi", message.roi_png),
                 ("colorOverlay", message.color_overlay_png),
@@ -334,20 +268,16 @@ class DashboardBridge(Node):
             armStatus=ARM_GRADING,
             images={},
         )
-        self._store.addRecord(record, imageBlobs)
+        try:
+            self._pendingRecords.put_nowait({"record": record, "images": imageBlobs})
+        except queue.Full:
+            self.get_logger().error(f"Dashboard queue full; record {recordId} could not be sent")
 
         with self._lock:
-            self._latestGradeId = recordId
             self._armStatus = ARM_GRADING
-            # Bound the per-instance caches too.
             for cache in (self._curvatureResults, self._colourResults):
                 while len(cache) > self._historyMax:
                     cache.pop(next(iter(cache)))
-
-        self.get_logger().info(
-            f"record {recordId} grade {record['grade']} "
-            f"(conf {record['confidence']:.2f}) saved"
-        )
 
     def _tick(self) -> None:
         now = time.monotonic()
@@ -362,73 +292,67 @@ class DashboardBridge(Node):
         with self._lock:
             self._armStatus = status
 
-    # FastAPI app
-
-    def live_jpeg(self) -> bytes | None:
-        # Concurrent viewers share an encode. Take the snapshot after acquiring
-        # the encoder lock so queued requests pick up the newest available frame.
-        with self._liveJpegLock:
-            with self._lock:
-                frameSequence = self._liveFrameSeq
-                frame = self._liveFrame
-                if frame is None or time.monotonic() - self._liveFrameAt > LIVE_FRAME_MAX_AGE_S:
-                    return None
-            if self._liveJpegSeq == frameSequence:
-                return self._liveJpeg
-            height, width = frame.shape[:2]
-            if 0 < self._previewMaxWidth < width:
-                size = (
-                    self._previewMaxWidth,
-                    max(1, round(height * self._previewMaxWidth / width)),
-                )
-                frame = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
-            succeeded, encodedJpeg = cv2.imencode(
-                ".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), self._jpegQuality],
-            )
-            if not succeeded:
+    def _previewJpeg(self) -> str | None:
+        with self._lock:
+            frameSequence = self._liveFrameSeq
+            frame = self._liveFrame
+            if frame is None or time.monotonic() - self._liveFrameAt > LIVE_FRAME_MAX_AGE_S:
                 return None
-            self._liveJpeg = encodedJpeg.tobytes()
-            self._liveJpegSeq = frameSequence
+        if self._liveJpegSeq == frameSequence:
             return self._liveJpeg
 
-    def live_state(self, mediaBase: str) -> dict:
-        with self._lock:
-            fresh = (
-                self._liveFrame is not None
-                and time.monotonic() - self._liveFrameAt <= LIVE_FRAME_MAX_AGE_S
-            )
-            frame = {
-                "url": f"{mediaBase}/media/live.jpg?v={self._liveFrameSeq}",
-                "instanceIds": list(self._instanceIds),
-            } if fresh else None
-            return {
-                "armStatus": self._armStatus,
-                "latestGradeId": self._latestGradeId,
-                "frame": frame,
-            }
-
-    def get_thresholds(self) -> dict:
-        return loadThresholds(self._configPath)
-
-    def set_thresholds(self, payload: dict) -> None:
-        saveThresholds(self._configPath, payload)
-
-    # Lifecycle
-
-    def _startServer(self) -> None:
-        config = uvicorn.Config(
-            self._app, host=self._bindHost, port=self._httpPort,
-            ws="none", log_level="warning", access_log=False,
+        height, width = frame.shape[:2]
+        if 0 < self._previewMaxWidth < width:
+            size = (self._previewMaxWidth, max(1, round(height * self._previewMaxWidth / width)))
+            frame = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+        succeeded, encodedJpeg = cv2.imencode(
+            ".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), self._jpegQuality],
         )
-        self._server = uvicorn.Server(config)
-        self._thread = threading.Thread(
-            target=self._server.run, name="dashboard-http", daemon=True,
+        if not succeeded:
+            return None
+        self._liveJpeg = base64.b64encode(encodedJpeg).decode("ascii")
+        self._liveJpegSeq = frameSequence
+        return self._liveJpeg
+
+    def _post(self, path: str, payload: dict) -> None:
+        request = Request(
+            f"{self._dashboardUrl}/telemetry/{path}",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
         )
-        self._thread.start()
+        with urlopen(request, timeout=1.0):
+            pass
+
+    def _sendTelemetry(self) -> None:
+        pendingRecord = None
+        while not self._stopSender.is_set():
+            try:
+                if pendingRecord is None:
+                    try:
+                        pendingRecord = self._pendingRecords.get_nowait()
+                    except queue.Empty:
+                        pass
+                if pendingRecord is not None:
+                    self._post("records", pendingRecord)
+                    pendingRecord = None
+
+                with self._lock:
+                    state = {"armStatus": self._armStatus, "instanceIds": list(self._instanceIds)}
+                self._post("live", {**state, "jpeg": self._previewJpeg()})
+            except HTTPError as error:
+                self.get_logger().warn(f"Dashboard rejected telemetry: HTTP {error.code}", throttle_duration_sec=5.0)
+                if pendingRecord is not None and error.code in {400, 413, 422}:
+                    self.get_logger().error(f"Dropping invalid dashboard record {pendingRecord['record']['id']}")
+                    pendingRecord = None
+            except (URLError, OSError, ValueError) as error:
+                self.get_logger().warn(f"Dashboard delivery unavailable: {error}", throttle_duration_sec=5.0)
+
+            self._stopSender.wait(0.2)
 
     def shutdown(self) -> None:
-        self._server.should_exit = True
-        self._thread.join(timeout=2.0)
+        self._stopSender.set()
+        self._sender.join(timeout=2.5)
 
 
 def main(arguments=None) -> None:

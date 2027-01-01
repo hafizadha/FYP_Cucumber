@@ -26,19 +26,24 @@ npm ci
 npm run build
 ```
 
-Rebuild the ROS workspace after pulling this version because the `GradeResult`
-message carries the defect measurements alongside its inspection images. Start `Module_2/ros2_ws/run_demo.sh` as
-usual and open `http://<robot-ip>:8000/` on your laptop. The demo starts the
-existing FastAPI app and serves the built frontend and API on the same port.
-Use `dashboard_http_port:=<port>` if you need a different port.
+Start the standalone dashboard backend from `cucumber-dashboard`:
 
-The submission includes the shared dashboard snapshot at
-`cucumber-dashboard/server/data/cucumber.db`. Both dashboard upload inference
-and the ROS bridge use this SQLite file by default. Set `CUCUMBER_DB_PATH`
-only when selecting a different database.
+```bash
+npm run server
+```
 
-For local records or upload inference without ROS, use `npm run server`. For
-frontend development with hot reload, run `npm run dev` in a separate terminal.
+In a second terminal, rebuild/source the ROS workspace after pulling the update
+and run `./run_demo.sh` from `Module_2/ros2_ws`. The ROS bridge sends records,
+inspection images, arm status, and camera previews to the backend at
+`http://127.0.0.1:8000` by default. Open `http://localhost:8000/` in the browser.
+Only the standalone backend serves HTTP and opens SQLite.
+
+To run the backend on a separate laptop, set `DASHBOARD_HOST=0.0.0.0` before
+starting it, set `DASHBOARD_API_URL=http://<laptop-ip>:8000` before launching ROS
+on the robot. Threshold changes apply to the Module 1
+configuration in the backend's checkout.
+
+`npm run dev` is available for frontend development with hot reload.
 
 ## Other scripts
 
@@ -62,19 +67,17 @@ The backend also serves `dist/` at `/` when it exists, so `npm run build` then
 3. Runs manual image uploads through the Module 1 segmentation and grading
    pipeline (`POST /infer`) and stores the result in the same database.
 
-A standalone dashboard backend can optionally mirror a remote robot API with
-`ROBOT_API_BASE_URL`. Use this mode when you deliberately want a separate
-laptop database.
-
 Endpoints:
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/health` | robot connectivity, arm state, latest grade ID and current frame URL |
-| GET | `/records` | newest-first merged history |
+| GET | `/records` | newest-first grading history |
 | GET | `/records/{id}` | one record |
 | GET | `/analytics?days=7` | aggregated grading analytics (`days=0` = all time) |
 | DELETE | `/records/{id}` | delete a record and its images |
+| POST | `/telemetry/live` | ROS arm state and JPEG preview |
+| POST | `/telemetry/records` | ROS grade and inspection PNGs |
 | POST | `/infer` | multipart image upload + inference |
 | GET | `/settings/thresholds` | robot thresholds |
 | PUT | `/settings/thresholds` | robot thresholds |
@@ -91,13 +94,9 @@ The existing SQLite schema is used in both demo and standalone modes:
   `arm_status`, `created_at`).
 - `record_images` — `(record_id, kind, mime_type, data)` with `kind` in
   `roi`, `colorOverlay`, `curvatureOverlay`, `defects`.
-- `counters` — monotonic robot record ids.
-
-Deleted record ids are kept in `deleted_records` as tombstones so a record
-deleted locally is not re-imported by the robot sync.
-
-Telemetry records (`cuke_0001`, ...) and manual uploads (`upload_...`) share
-the same tables and the same record/image schema.
+Deleted record IDs stay in `deleted_records` so a retried delivery cannot
+restore a deleted record. Telemetry records and manual uploads share the same
+record and image tables.
 
 ### The four record images
 
@@ -110,8 +109,7 @@ All four are derived from the segmentation ROI produced by
 - `defects` — defect segmentation over the ROI, alpha-masked; only stored when
   a defect is detected.
 
-The optional remote mirror imports only telemetry records with a valid BGRA `roi`. For an existing
-database, regenerate/clean the images with:
+For an existing database, regenerate or clean up the inspection images with
 
 ```bash
 python3 -m server.migrate
@@ -123,11 +121,9 @@ python3 -m server.migrate
 |---|---|---|
 | `DASHBOARD_HOST` | `127.0.0.1` | bind address |
 | `DASHBOARD_PORT` | `8000` | backend port |
-| `DASHBOARD_PUBLIC_BASE_URL` | `http://localhost:<port>` | media URL base |
+| `DASHBOARD_PUBLIC_BASE_URL` | request origin | media URL base |
 | `DASHBOARD_HISTORY_MAX` | `500` | max records returned |
-| `ROBOT_API_BASE_URL` | empty | e.g. `http://192.168.68.50:8000` |
-| `ROBOT_SYNC_INTERVAL_S` | `5` | REST catch-up poll |
-| `ROBOT_REQUEST_TIMEOUT_S` | `8` | robot HTTP timeout |
+| `DASHBOARD_API_URL` | `http://127.0.0.1:8000` | server address used by the ROS bridge |
 | `CUCUMBER_DB_PATH` | `server/data/cucumber.db` | SQLite file |
 | `FYP_ROOT` | `..` | Module 1/model location |
 | `MAX_UPLOAD_MB` | `25` | upload size limit |

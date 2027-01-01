@@ -15,10 +15,6 @@
   <exec_depend>cv_bridge</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-opencv</exec_depend>
-  <exec_depend>python3-yaml</exec_depend>
-  <!-- Runtime-only dependencies for the bridge server:
-       sudo apt install python3-fastapi python3-uvicorn
-       (or: python3 -m pip install fastapi uvicorn) -->
 
   <export>
     <build_type>ament_python</build_type>
