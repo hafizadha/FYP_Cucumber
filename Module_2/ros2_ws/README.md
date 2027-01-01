@@ -107,9 +107,10 @@ The equivalent standalone launch command is `ros2 launch cucumber_control sort_c
 | Sort controller, with the rest of the stack already running | `ros2 launch cucumber_control sort_controller.launch.py` |
 | Physical sorting demo with camera, arm, and dashboard | `./run_demo.sh` |
 
-Source the Orbbec and CocoaBot workspaces, then use the wrapper to start the
-physical sorting demo. The wrapper also accepts the existing `ORBBEC_WS` and
-`COCOABOT_WS` workspace paths.
+Run the wrapper from a terminal where ROS 2 and the camera, arm, and project
+workspaces are already sourced. If either hardware workspace is unavailable,
+perception and the dashboard bridge still start. The sorter and physical servo
+bridge start only when the required hardware packages are available.
 
 ```bash
 ./run_demo.sh

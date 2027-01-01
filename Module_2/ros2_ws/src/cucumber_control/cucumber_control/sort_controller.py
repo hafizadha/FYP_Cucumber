@@ -1,23 +1,4 @@
 #!/usr/bin/env python3
-"""sort_controller — owns the grade -> sort loop.
-
-State machine::
-
-    INIT     -> wait MoveIt/JTC, home arm + set gripper, move to scan pose
-    SCANNING -> scan_enable=true; wait for a fresh, valid GradeResult
-    SORTING  -> scan_enable=false (latch); pre_grasp -> grasp -> close ->
-                lift -> sort_to_bin(grade) -> open -> return scan pose
-             -> SCANNING (next cucumber)
-    STOP     -> stop sorting, close gripper, return to rest
-
-Safety: no (valid) ``GradeResult`` => no motion. A grade is only acted on when
-its ``pick_xyz`` is non-zero/finite, it carries no ``no_grasp`` flag, and its
-confidence is >= ``confidence_floor``. Perception is latched off during SORTING
-so the arm's own motion and the same cucumber are not re-detected.
-
-The node runs the FSM in a blocking ``run()`` loop: it must not be added to an
-external executor.
-"""
 from __future__ import annotations
 
 import math

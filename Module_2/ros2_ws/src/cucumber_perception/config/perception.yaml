@@ -1,102 +1,49 @@
-# cucumber_perception — node configuration (Week 1 detection + Week 2 analysis).
-#
-# Override any of these from the command line, e.g.:
-#   ros2 run cucumber_perception cucumber_seg_node --ros-args \
-#       -p conf:=0.6 -p color_topic:=/camera/color/image_raw
+# cucumber_perception — node configuration
 
 /cucumber_seg_node:
   ros__parameters:
-    # Input: orbbec gemini colour stream.
-    color_topic: /camera/color/image_raw
-
-    # Empty => resolve models/cuke_seg.pt via Module_1/config.yaml.
-    # Set an absolute path to override.
-    weights: ""
-
-    # Inference (mirrors Module_1/config.yaml -> inference).
-    imgsz: 1024
+    color_topic: /camera/color/image_raw       # Input: Orbbec Gemini colour stream.
+    weights: ""                               # Empty => resolve models/cuke_seg.pt via Module_1/config.yaml. Set an absolute path to override.
+    imgsz: 1024                               # Inference settings mirror Module_1/config.yaml.
     conf: 0.8
     iou: 0.7
     retina_masks: true
+    process_rate_hz: 10.0                     # Detection cadence (~10 fps).
+    device: ""                                # Auto: CUDA if available, otherwise CPU.
+    publish_roi: true                         # Payload size control.
+    publish_vis: false                        # Annotated /cucumber/vis_frame (YOLO plot + publish per frame). Off because the depth node already renders the annotated view.
+    vis_rate_hz: 5.0                          # Render preview independently of the inference rate.
+    pause_after_grade_s: 0.0                  # Pause YOLO after a grade is published while the arm sorts. 0.0 = never pause.
+    scan_enable_topic: /cucumber/scan_enable   # Scan latch: sort_controller publishes false while SORTING (YOLO idles).
 
-    # Detection cadence (~10 fps).
-    process_rate_hz: 10.0
 
-    # "" => auto (CUDA if available, else CPU).
-    device: ""
-
-    # Payload size controls.
-    publish_roi: true
-    # Annotated /cucumber/vis_frame (YOLO plot + publish per frame). Off by
-    # default: the depth node already renders the annotated view.
-    publish_vis: false
-    # Render preview independently of the inference rate.
-    vis_rate_hz: 5.0
-    # Pause YOLO for this long after a grade is published (arm is sorting).
-    # 0.0 = never pause (default; identical loop timing).
-    pause_after_grade_s: 0.0
-    # Scan latch: sort_controller publishes false while SORTING (YOLO idles).
-    scan_enable_topic: /cucumber/scan_enable
-
-# Week 2 — temporal-settle gate + ROI analysis + grade (cucumber_analysis_node).
-# Crops the ROI only once the single detection has been still for
-# settle_frames consecutive frames (centroid + mask-area below the epsilons),
-# then runs curvature + colour + defects and publishes GradeResult.
-/cucumber_analysis_node:
+/cucumber_analysis_node:                      
   ros__parameters:
     detections_topic: /cucumber/detections
-    # Grasp source: the depth node's base-frame 3D point (Week 3).
-    depth_result_topic: /cucumber/depth_result
-    # A depth result older than this is stale => GradeResult gets pick_xyz=0 and
-    # the no_grasp flag (sort_controller then will not move).
-    grasp_max_age_s: 0.5
-    # Only attach a grasp when the depth point is in this arm frame (a
-    # camera-frame fallback must not be sent as pick_xyz).
-    grasp_frame: base_link
-    # Mirror the sort latch so in-flight detections can't grade mid-sort.
-    scan_enable_topic: /cucumber/scan_enable
-
-    # N consecutive still frames required before freezing the ROI.
-    settle_frames: 5
-    # Max centroid movement (px) between consecutive frames to count as still.
-    settle_eps_centroid_px: 5.0
-    # Max fractional mask-area change between frames to count as still.
-    settle_eps_area_frac: 0.05
-    # Fallback: settle anyway once a track has lived this long (seconds).
-    settle_timeout_s: 3.0
-    # Gap (s) without a detection that resets the settle counter. Must be above
-    # the real YOLO detection period (~0.3-0.5 s on the Orin), otherwise the
-    # counter resets between every detection and no grade is ever produced.
-    detection_lost_s: 0.8
-    # After a grade, re-arm only once the cucumber has been absent this long.
-    rearm_gap_s: 1.0
-
-    # Load Module 1's defect segmentation model (rot/scars) and keep it resident.
+    depth_result_topic: /cucumber/depth_result # Grasp source: depth node's base-frame 3D point (Week 3).
+    grasp_max_age_s: 0.5                      # Stale depth results set pick_xyz=0 and no_grasp flag, preventing arm movement.
+    grasp_frame: base_link                    # Only attach a grasp in this arm frame; reject camera-frame fallback.
+    scan_enable_topic: /cucumber/scan_enable   # Prevent in-flight detections from grading mid-sort.
+    settle_frames: 5                          # Consecutive still frames required before freezing the ROI and analysing curvature, colour and defects.
+    settle_eps_centroid_px: 5.0               # Maximum centroid movement (px) between still frames.
+    settle_eps_area_frac: 0.05                # Maximum fractional mask-area change between still frames.
+    settle_timeout_s: 3.0                     # Fallback: settle once the track reaches this duration (s).
+    detection_lost_s: 0.8                     # Detection gap (s) that resets the settle counter. Must exceed the actual YOLO detection period (~0.3-0.5 s on Orin).
+    rearm_gap_s: 1.0                          # After grading, re-arm only once the cucumber has been absent this long.
     load_defect_model: true
-
-    # Timer rate for detection-loss / re-arm bookkeeping.
-    timer_rate_hz: 10.0
-
-    # Publish inspection images for the dashboard database.
+    timer_rate_hz: 10.0                       # Timer rate for detection-loss and re-arm bookkeeping.
     publish_grade_images: true
 
-# Week 3 — depth back-projection of the single detection to a 3D camera point.
-# Requires depth_registration:=true on the camera so depth is aligned to colour.
+
 /cucumber_depth_node:
   ros__parameters:
     detections_topic: /cucumber/detections
     depth_topic: /camera/depth/image_raw
     camera_info_topic: /camera/color/camera_info
-    # Optical frame the raw back-projected point is computed in.
     camera_frame: camera_color_optical_frame
-    # Arm frame the point is TF-transformed into for direct use as pick_xyz.
-    # Empty => keep the camera frame (no TF lookup).
-    target_frame: base_link
-    # TF lookup timeout (s); falls back to the latest transform, then the camera
-    # frame, so a stamp that is slightly behind the buffer still publishes.
-    tf_timeout_s: 0.1
+    target_frame: base_link                   # Arm frame the point is TF-transformed into for direct use as pick_xyz.
+    tf_timeout_s: 0.1                         # TF lookup timeout (s); falls back to the latest transform, then the camera frame.
     fallback_to_camera_frame: true
-    # 16UC1 mm -> m. Overridden to 1.0 automatically for 32FC1 depth.
     depth_scale: 0.001
     min_depth_m: 0.1
     max_depth_m: 3.0

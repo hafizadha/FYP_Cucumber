@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import os
 
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import GroupAction, IncludeLaunchDescription
+from launch.actions import GroupAction, IncludeLaunchDescription, LogInfo
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch_ros.actions import Node
 
@@ -16,8 +16,12 @@ def generate_launch_description() -> LaunchDescription:
     perceptionShare = get_package_share_directory("cucumber_perception")
     telemetryShare = get_package_share_directory("cucumber_telemetry")
 
+    missingPackages = set()
     for packageName in ("orbbec_camera", "cocoabot_moveit_config", "ros_robot_controller"):
-        get_package_share_directory(packageName)
+        try:
+            get_package_share_directory(packageName)
+        except PackageNotFoundError:
+            missingPackages.add(packageName)
 
     camera = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -60,11 +64,16 @@ def generate_launch_description() -> LaunchDescription:
         parameters=[os.path.join(telemetryShare, "config", "telemetry.yaml")],
     )
 
-    return LaunchDescription([
-        GroupAction([camera]),
-        GroupAction([perception]),
-        GroupAction([arm]),
-        hardware,
-        systemReady,
-        dashboardBridge,
-    ])
+    actions = [
+        LogInfo(msg=f"[demo] {packageName} unavailable; continuing with the available stack.")
+        for packageName in sorted(missingPackages)
+    ]
+    if "orbbec_camera" not in missingPackages:
+        actions.append(GroupAction([camera]))
+    actions.append(GroupAction([perception]))
+    if "cocoabot_moveit_config" not in missingPackages:
+        actions.append(GroupAction([arm]))
+    if not missingPackages:
+        actions.extend([hardware, systemReady])
+    actions.append(dashboardBridge)
+    return LaunchDescription(actions)

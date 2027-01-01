@@ -1,60 +1,28 @@
 #!/usr/bin/env python3
-"""Real cocoabot hardware bringup: servo board + joint-state -> servo bridge.
+#Real cocoabot hardware bringup: servo board + joint-state -> servo bridge.
 
-The MoveIt stack stays on mock hardware (as in the cocoabot reference), so its
-commanded trajectories appear on ``/joint_states``; cocoabot's own
-``robot_arm_controller`` mirrors those angles onto the physical bus servos via
-``ros_robot_controller``.
-
-Chain:
-    MoveIt -> ... -> /joint_states -> robot_arm_controller
-           -> /ros_robot_controller/bus_servo/set_state
-           -> ros_robot_controller (serial) -> bus servos
-
-Both ``ros_robot_controller`` and ``robot_arm_controller`` come from
-``cocoabot_ws`` (read-only) and must be sourced before launching.
-
-Startup ordering: the serial board driver starts immediately, but the
-``robot_arm_controller`` bridge is held back until the rest of the stack reports
-READY on ``/cucumber/system_ready`` (via ``system_ready --wait-only``), so the
-physical arm does not mirror boot-time joint states before MoveIt/camera/
-perception are up. No file in ``cocoabot_ws`` is modified.
-"""
 from __future__ import annotations
-
 import os
-
-from ament_index_python.packages import (
-    get_package_prefix,
-    get_package_share_directory,
-)
+from ament_index_python.packages import get_package_prefix, get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (
-    ExecuteProcess,
-    IncludeLaunchDescription,
-    LogInfo,
-    OpaqueFunction,
-    RegisterEventHandler,
-)
+from launch.actions import ExecuteProcess, IncludeLaunchDescription, LogInfo, OpaqueFunction, RegisterEventHandler
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import AnyLaunchDescriptionSource
 from launch_ros.actions import Node
-
 
 def _bridgeOnReady(context, bridgeNode):
     """Start the servo bridge only if the readiness gate exited successfully."""
     event = getattr(context.locals, "event", None)
     exitCode = getattr(event, "returncode", 1) if event is not None else 1
+
     if exitCode == 0:
         return [
             LogInfo(msg="[hardware] system READY; starting robot_arm_controller."),
             bridgeNode,
         ]
+
     return [
-        LogInfo(
-            msg=f"[hardware] readiness gate failed (rc={exitCode}); "
-            "robot_arm_controller NOT started."
-        )
+        LogInfo(msg=f"[hardware] readiness gate failed (rc={exitCode}); robot_arm_controller NOT started.")
     ]
 
 
@@ -65,19 +33,10 @@ def generate_launch_description() -> LaunchDescription:
     try:
         controllerShare = get_package_share_directory("ros_robot_controller")
         actions.append(
-            IncludeLaunchDescription(
-                AnyLaunchDescriptionSource(
-                    controllerShare + "/launch/ros_robot_controller.launch.xml"
-                )
-            )
+            IncludeLaunchDescription(AnyLaunchDescriptionSource(controllerShare + "/launch/ros_robot_controller.launch.xml"))
         )
     except Exception:  # noqa: BLE001
-        actions.append(
-            LogInfo(
-                msg="[hardware] ros_robot_controller not found; source "
-                "cocoabot_ws/install/setup.bash."
-            )
-        )
+        actions.append(LogInfo(msg="[hardware] ros_robot_controller not found; source cocoabot_ws/install/setup.bash."))
 
     # Joint-state -> bus-servo bridge (cocoabot's robot_arm_controller)
     bridge = None
@@ -90,23 +49,13 @@ def generate_launch_description() -> LaunchDescription:
             output="screen",
         )
     except Exception:  # noqa: BLE001
-        actions.append(
-            LogInfo(
-                msg="[hardware] ros_robot_controller not found; source "
-                "cocoabot_ws/install/setup.bash."
-            )
-        )
+        actions.append(LogInfo(msg="[hardware] ros_robot_controller not found; source cocoabot_ws/install/setup.bash."))
 
     if bridge is not None:
         # Hold the bridge until /cucumber/system_ready flips true.
         gate = None
         try:
-            readyExe = os.path.join(
-                get_package_prefix("cucumber_control"),
-                "lib",
-                "cucumber_control",
-                "system_ready",
-            )
+            readyExe = os.path.join(get_package_prefix("cucumber_control"), "lib", "cucumber_control", "system_ready")
             gate = ExecuteProcess(
                 cmd=[
                     readyExe,
@@ -118,12 +67,7 @@ def generate_launch_description() -> LaunchDescription:
                 output="screen",
             )
         except Exception as error:  # noqa: BLE001
-            actions.append(
-                LogInfo(
-                    msg=f"[hardware] system_ready unavailable ({error}); "
-                    "starting the bridge immediately."
-                )
-            )
+            actions.append(LogInfo(msg=f"[hardware] system_ready unavailable ({error}); starting the bridge immediately."))
 
         if gate is not None:
             actions.append(gate)
@@ -131,11 +75,7 @@ def generate_launch_description() -> LaunchDescription:
                 RegisterEventHandler(
                     OnProcessExit(
                         target_action=gate,
-                        on_exit=[
-                            OpaqueFunction(
-                                function=_bridgeOnReady, args=[bridge]
-                            )
-                        ],
+                        on_exit=[OpaqueFunction(function=_bridgeOnReady, args=[bridge])],
                     )
                 )
             )

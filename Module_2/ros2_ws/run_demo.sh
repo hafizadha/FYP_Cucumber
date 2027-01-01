@@ -24,38 +24,13 @@ fi
 
 workspaceDir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export FYP_ROOT="${FYP_ROOT:-$(cd "${workspaceDir}/../.." && pwd)}"
-# cocoabot_ws: laptop default, then robot default (override with COCOABOT_WS=...).
-if [[ -z "${COCOABOT_WS:-}" ]]; then
-  for candidate in \
-      "${workspaceDir}/../../../CocoaBot/cocoabot_ws" \
-      "/home/robotic/workspaces/cocoabot_ws"; do
-    if [[ -f "${candidate}/install/setup.bash" ]]; then
-      COCOABOT_WS="${candidate}"
-      break
-    fi
-  done
-fi
+ORBBEC_WS="${ORBBEC_WS:-/home/robotic/workspaces/ros2_ws}"
+COCOABOT_WS="${COCOABOT_WS:-/home/robotic/workspaces/cocoabot_ws}"
 
-source /opt/ros/humble/setup.bash
-if [[ -n "${ORBBEC_WS:-}" ]]; then
-  if [[ -f "${ORBBEC_WS}/install/setup.bash" ]]; then
-    source "${ORBBEC_WS}/install/setup.bash"
-  elif [[ -f "${ORBBEC_WS}/setup.bash" ]]; then
-    source "${ORBBEC_WS}/setup.bash"
-  fi
-fi
-if [[ -n "${COCOABOT_WS:-}" ]] && [[ -f "${COCOABOT_WS}/install/setup.bash" ]]; then
-  source "${COCOABOT_WS}/install/setup.bash"
-elif [[ -n "${COCOABOT_WS:-}" ]] && [[ -f "${COCOABOT_WS}/setup.bash" ]]; then
-  source "${COCOABOT_WS}/setup.bash"
-fi
-source "${workspaceDir}/install/setup.bash"
-
-# Stop before launching any processes if the hardware workspaces are missing.
+sortingAvailable=true
 for packageName in orbbec_camera cocoabot_moveit_config ros_robot_controller; do
   if ! ros2 pkg prefix "$packageName" >/dev/null 2>&1; then
-    echo "[run_demo] Missing $packageName. Source the camera and arm workspaces or set ORBBEC_WS and COCOABOT_WS." >&2
-    exit 1
+    sortingAvailable=false
   fi
 done
 
@@ -97,15 +72,23 @@ trap 'shutdown; exit 130' INT
 trap 'shutdown; exit 143' TERM
 
 # Separate process groups let the controller return to rest while MoveIt is up.
-echo "[run_demo] Starting physical sorting with scan pose: $scanPose"
 set -m
 ros2 launch cucumber_bringup demo.launch.py </dev/null &
 stackProcessId=$!
-ros2 launch cucumber_control sort_controller.launch.py "sort_scan_pose:=$scanPose" </dev/null &
-controllerProcessId=$!
+if [[ "$sortingAvailable" == true ]]; then
+  echo "[run_demo] Starting physical sorting with scan pose: $scanPose"
+  ros2 launch cucumber_control sort_controller.launch.py "sort_scan_pose:=$scanPose" </dev/null &
+  controllerProcessId=$!
+else
+  echo "[run_demo] Starting the available stack. Physical sorting requires Orbbec ($ORBBEC_WS) and CocoaBot ($COCOABOT_WS)." >&2
+fi
 set +m
 
 status=0
-wait -n "$stackProcessId" "$controllerProcessId" || status=$?
+if [[ -n "$controllerProcessId" ]]; then
+  wait -n "$stackProcessId" "$controllerProcessId" || status=$?
+else
+  wait "$stackProcessId" || status=$?
+fi
 shutdown
 exit "$status"

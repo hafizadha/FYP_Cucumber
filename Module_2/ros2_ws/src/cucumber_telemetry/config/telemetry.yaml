@@ -3,11 +3,8 @@
   ros__parameters:
     history_max: 200
     jpeg_quality: 70
-    # Downscale the browser preview before encoding. 0 = source width.
     preview_max_width: 640
-    # Maximum camera frame rate cached for HTTP clients (Hz). 0 = every frame.
     frame_throttle_hz: 15.0
-    # Drop a stale instance id from the live overlay after this long (s).
     detection_stale_s: 2.0
 
     # ── topics ────────────────────────────────────────────────────────────────

@@ -1,31 +1,5 @@
 #!/usr/bin/env python3
-"""system_ready — startup readiness coordinator.
 
-Polls the subsystems that must be live before the arm is allowed to move and
-publishes a **latched** ``std_msgs/Bool`` on ``/cucumber/system_ready`` once
-every required component is up. ``sort_controller`` blocks on
-that topic, and the real-servo bridge (``robot_arm_controller``) is started only
-after it flips.
-
-Two modes::
-
-    ros2 run cucumber_control system_ready                 # long-lived publisher
-    ros2 run cucumber_control system_ready --wait-only ... # one-shot launch gate
-
-Readiness is observation-only: action servers, topics and the node graph are
-inspected. Nothing outside this repository is modified.
-
-Checks (each toggleable):
-  * arm/MoveIt   : /move_action + arm/gripper FollowJointTrajectory servers and
-                   a live /joint_states carrying the arm joints
-  * camera       : colour/depth publishers exist and at least one colour frame
-                   has actually arrived
-  * perception   : seg/depth/analysis publishers exist (``/cucumber/vis_frame``,
-                   ``/cucumber/depth_result``, ``/cucumber/grade_result``);
-                   ``/cucumber/detections`` is intentionally NOT used because it
-                   is only published when a cucumber is present
-  * TF (opt-in)  : camera_color_optical_frame -> base_link
-"""
 from __future__ import annotations
 
 import signal
@@ -59,7 +33,6 @@ DEFAULT_READY_TOPIC = "/cucumber/system_ready"
 
 
 def _latchedQos() -> QoSProfile:
-    """Transient-local, reliable, depth-1 (a single retained 'true')."""
     return QoSProfile(
         depth=1,
         durability=DurabilityPolicy.TRANSIENT_LOCAL,
@@ -274,7 +247,6 @@ class SystemReady(Node):
 
 
 class _Waiter(Node):
-    """One-shot subscriber used as a launch gate."""
 
     def __init__(self) -> None:
         super().__init__("system_ready_wait")
