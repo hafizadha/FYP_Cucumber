@@ -1,2 +1,0 @@
--r ../Module_1/requirements.txt
-streamlit>=1.65,<2
