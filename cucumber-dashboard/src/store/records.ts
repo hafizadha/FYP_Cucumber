@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import type { CucumberRecord, Grade } from '../types'
 import { getApi } from '../api/client'
 
-export type GradeFilter = Grade | 'ALL'
+type GradeFilter = Grade | 'ALL'
 
 interface RecordsState {
   records: CucumberRecord[]

@@ -41,18 +41,18 @@ from launch.launch_description_sources import AnyLaunchDescriptionSource
 from launch_ros.actions import Node
 
 
-def _bridge_on_ready(context, bridge_node):
+def _bridgeOnReady(context, bridgeNode):
     """Start the servo bridge only if the readiness gate exited successfully."""
     event = getattr(context.locals, "event", None)
-    rc = getattr(event, "returncode", 1) if event is not None else 1
-    if rc == 0:
+    exitCode = getattr(event, "returncode", 1) if event is not None else 1
+    if exitCode == 0:
         return [
             LogInfo(msg="[hardware] system READY; starting robot_arm_controller."),
-            bridge_node,
+            bridgeNode,
         ]
     return [
         LogInfo(
-            msg=f"[hardware] readiness gate failed (rc={rc}); "
+            msg=f"[hardware] readiness gate failed (rc={exitCode}); "
             "robot_arm_controller NOT started."
         )
     ]
@@ -63,11 +63,11 @@ def generate_launch_description() -> LaunchDescription:
 
     # Low-level servo board driver (external package, cocoabot_ws)
     try:
-        controller_share = get_package_share_directory("ros_robot_controller")
+        controllerShare = get_package_share_directory("ros_robot_controller")
         actions.append(
             IncludeLaunchDescription(
                 AnyLaunchDescriptionSource(
-                    controller_share + "/launch/ros_robot_controller.launch.xml"
+                    controllerShare + "/launch/ros_robot_controller.launch.xml"
                 )
             )
         )
@@ -101,7 +101,7 @@ def generate_launch_description() -> LaunchDescription:
         # Hold the bridge until /cucumber/system_ready flips true.
         gate = None
         try:
-            ready_exe = os.path.join(
+            readyExe = os.path.join(
                 get_package_prefix("cucumber_control"),
                 "lib",
                 "cucumber_control",
@@ -109,7 +109,7 @@ def generate_launch_description() -> LaunchDescription:
             )
             gate = ExecuteProcess(
                 cmd=[
-                    ready_exe,
+                    readyExe,
                     "--wait-only",
                     "--ros-args",
                     "-p", "ready_topic:=/cucumber/system_ready",
@@ -117,10 +117,10 @@ def generate_launch_description() -> LaunchDescription:
                 ],
                 output="screen",
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as error:  # noqa: BLE001
             actions.append(
                 LogInfo(
-                    msg=f"[hardware] system_ready unavailable ({exc}); "
+                    msg=f"[hardware] system_ready unavailable ({error}); "
                     "starting the bridge immediately."
                 )
             )
@@ -133,7 +133,7 @@ def generate_launch_description() -> LaunchDescription:
                         target_action=gate,
                         on_exit=[
                             OpaqueFunction(
-                                function=_bridge_on_ready, args=[bridge]
+                                function=_bridgeOnReady, args=[bridge]
                             )
                         ],
                     )

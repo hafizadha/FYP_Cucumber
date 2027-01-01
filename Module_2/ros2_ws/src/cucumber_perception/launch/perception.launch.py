@@ -15,9 +15,9 @@ from launch_ros.parameter_descriptions import ParameterValue
 
 def generate_launch_description() -> LaunchDescription:
     share = get_package_share_directory("cucumber_perception")
-    params_file = os.path.join(share, "config", "perception.yaml")
+    paramsFile = os.path.join(share, "config", "perception.yaml")
 
-    args = [
+    arguments = [
         DeclareLaunchArgument(
             "color_topic",
             default_value="/camera/color/image_raw",
@@ -72,7 +72,7 @@ def generate_launch_description() -> LaunchDescription:
         name="cucumber_seg_node",
         output="screen",
         parameters=[
-            params_file,
+            paramsFile,
             {
                 "color_topic": LaunchConfiguration("color_topic"),
                 "weights": LaunchConfiguration("weights"),
@@ -98,7 +98,7 @@ def generate_launch_description() -> LaunchDescription:
         name="cucumber_analysis_node",
         output="screen",
         parameters=[
-            params_file,
+            paramsFile,
             {
                 "settle_frames": ParameterValue(
                     LaunchConfiguration("settle_frames"), value_type=int
@@ -126,7 +126,7 @@ def generate_launch_description() -> LaunchDescription:
         name="cucumber_depth_node",
         output="screen",
         parameters=[
-            params_file,
+            paramsFile,
             {
                 "depth_topic": LaunchConfiguration("depth_topic"),
                 "camera_info_topic": LaunchConfiguration("camera_info_topic"),
@@ -135,4 +135,4 @@ def generate_launch_description() -> LaunchDescription:
         condition=IfCondition(LaunchConfiguration("run_depth")),
     )
 
-    return LaunchDescription(args + [node, analysis, depth])
+    return LaunchDescription(arguments + [node, analysis, depth])

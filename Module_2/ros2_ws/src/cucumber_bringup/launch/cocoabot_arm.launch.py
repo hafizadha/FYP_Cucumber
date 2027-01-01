@@ -35,15 +35,15 @@ from moveit_configs_utils import MoveItConfigsBuilder
 
 
 def generate_launch_description() -> LaunchDescription:
-    cocoabot_share = get_package_share_directory("cocoabot_moveit_config")
-    moveit_config = MoveItConfigsBuilder(
+    cocoabotShare = get_package_share_directory("cocoabot_moveit_config")
+    moveitConfig = MoveItConfigsBuilder(
         "cocoabot", package_name="cocoabot_moveit_config"
     ).to_moveit_configs()
 
     # Drop the OpenGL/GLUT-backed 3D sensors (see module docstring).
-    moveit_config.sensors_3d = {}
+    moveitConfig.sensors_3d = {}
 
-    args = [
+    arguments = [
         DeclareLaunchArgument(
             "use_rviz", default_value="false",
             description="Open RViz with the MoveIt config (needs a real display).",
@@ -58,30 +58,30 @@ def generate_launch_description() -> LaunchDescription:
         ),
     ]
 
-    static_virtual_joint_tfs = IncludeLaunchDescription(
+    staticVirtualJointTfs = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
-            os.path.join(cocoabot_share, "launch", "static_virtual_joint_tfs.launch.py")
+            os.path.join(cocoabotShare, "launch", "static_virtual_joint_tfs.launch.py")
         )
     )
 
-    robot_state_publisher = Node(
+    robotStatePublisher = Node(
         package="robot_state_publisher",
         executable="robot_state_publisher",
         respawn=True,
         output="screen",
         parameters=[
-            moveit_config.robot_description,
+            moveitConfig.robot_description,
             {"publish_frequency": 15.0},
         ],
     )
 
-    should_publish = LaunchConfiguration("publish_monitored_planning_scene")
-    move_group = Node(
+    shouldPublish = LaunchConfiguration("publish_monitored_planning_scene")
+    moveGroup = Node(
         package="moveit_ros_move_group",
         executable="move_group",
         output="screen",
         parameters=[
-            moveit_config.to_dict(),
+            moveitConfig.to_dict(),
             {
                 "publish_robot_description_semantic": True,
                 "allow_trajectory_execution": ParameterValue(
@@ -90,45 +90,45 @@ def generate_launch_description() -> LaunchDescription:
                 ),
                 "capabilities": "",
                 "disable_capabilities": "",
-                "publish_planning_scene": should_publish,
-                "publish_geometry_updates": should_publish,
-                "publish_state_updates": should_publish,
-                "publish_transforms_updates": should_publish,
+                "publish_planning_scene": shouldPublish,
+                "publish_geometry_updates": shouldPublish,
+                "publish_state_updates": shouldPublish,
+                "publish_transforms_updates": shouldPublish,
                 "monitor_dynamics": False,
             },
         ],
     )
 
-    moveit_rviz = IncludeLaunchDescription(
+    moveitRviz = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
-            os.path.join(cocoabot_share, "launch", "moveit_rviz.launch.py")
+            os.path.join(cocoabotShare, "launch", "moveit_rviz.launch.py")
         ),
         condition=IfCondition(LaunchConfiguration("use_rviz")),
     )
 
-    ros2_control = Node(
+    ros2Control = Node(
         package="controller_manager",
         executable="ros2_control_node",
         parameters=[
-            moveit_config.robot_description,
-            os.path.join(cocoabot_share, "config", "ros2_controllers.yaml"),
+            moveitConfig.robot_description,
+            os.path.join(cocoabotShare, "config", "ros2_controllers.yaml"),
         ],
     )
 
-    spawn_controllers = IncludeLaunchDescription(
+    spawnControllers = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
-            os.path.join(cocoabot_share, "launch", "spawn_controllers.launch.py")
+            os.path.join(cocoabotShare, "launch", "spawn_controllers.launch.py")
         )
     )
 
     return LaunchDescription(
-        args
+        arguments
         + [
-            static_virtual_joint_tfs,
-            robot_state_publisher,
-            move_group,
-            moveit_rviz,
-            ros2_control,
-            spawn_controllers,
+            staticVirtualJointTfs,
+            robotStatePublisher,
+            moveGroup,
+            moveitRviz,
+            ros2Control,
+            spawnControllers,
         ]
     )

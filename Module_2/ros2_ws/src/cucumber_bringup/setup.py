@@ -3,17 +3,17 @@ import os
 
 from setuptools import find_packages, setup
 
-package_name = "cucumber_bringup"
+packageName = "cucumber_bringup"
 
 setup(
-    name=package_name,
+    name=packageName,
     version="0.1.0",
     packages=find_packages(),
     data_files=[
-        ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
-        ("share/" + package_name, ["package.xml"]),
+        ("share/ament_index/resource_index/packages", ["resource/" + packageName]),
+        ("share/" + packageName, ["package.xml"]),
         (
-            os.path.join("share", package_name, "launch"),
+            os.path.join("share", packageName, "launch"),
             glob("launch/*.launch.py") + glob("launch/*.launch.xml"),
         ),
     ],

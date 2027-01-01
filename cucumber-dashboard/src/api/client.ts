@@ -8,14 +8,14 @@ import type {
 } from '../types'
 import { DEFAULT_CONNECTION } from '../lib/defaults'
 
-export type LiveEvent =
+type LiveEvent =
   | { type: 'connect' }
   | { type: 'disconnect' }
   | { type: 'frame'; frame: LiveFrame }
   | { type: 'grade'; record: CucumberRecord }
   | { type: 'arm'; status: ArmStatus }
 
-export interface CucumberApi {
+interface CucumberApi {
   listRecords(): Promise<CucumberRecord[]>
   getAnalytics(days: number): Promise<Analytics>
   deleteRecord(id: string): Promise<void>
@@ -48,7 +48,7 @@ async function responseError(response: Response): Promise<Error> {
   return new Error(detail || `${response.status} ${response.statusText}`)
 }
 
-export function createHttpApi(connection: ConnectionSettings): CucumberApi {
+function createHttpApi(connection: ConnectionSettings): CucumberApi {
   const base = httpBase(connection.apiBaseUrl)
   const interval = Math.max(100, connection.liveRefreshMs || 1000)
 

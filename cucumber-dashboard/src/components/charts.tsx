@@ -1,4 +1,4 @@
-export interface DonutSegment {
+interface DonutSegment {
   label: string
   value: number
   color: string
@@ -84,13 +84,13 @@ export function DonutChart({
   )
 }
 
-export interface ChartSeries {
+interface ChartSeries {
   key: string
   label: string
   color: string
 }
 
-export interface StackedPoint {
+interface StackedPoint {
   label: string
   values: Record<string, number>
 }
@@ -98,13 +98,9 @@ export interface StackedPoint {
 export function StackedBars({
   points,
   series,
-  height = 180,
-  emptyLabel = 'No data for this range',
 }: {
   points: StackedPoint[]
   series: ChartSeries[]
-  height?: number
-  emptyLabel?: string
 }) {
   const totals = points.map((point) =>
     series.reduce((sum, item) => sum + (point.values[item.key] ?? 0), 0),
@@ -115,9 +111,9 @@ export function StackedBars({
     return (
       <div
         className="flex items-center justify-center text-xs text-faint"
-        style={{ height }}
+        style={{ height: 180 }}
       >
-        {emptyLabel}
+        No data for this range
       </div>
     )
   }
@@ -126,7 +122,7 @@ export function StackedBars({
 
   return (
     <div>
-      <div className="flex items-end gap-[3px]" style={{ height }}>
+      <div className="flex items-end gap-[3px]" style={{ height: 180 }}>
         {points.map((point, index) => {
           const total = totals[index]
           return (
@@ -188,7 +184,7 @@ export function StackedBars({
   )
 }
 
-export interface DistributionItem {
+interface DistributionItem {
   label: string
   value: number
   color: string
@@ -196,14 +192,12 @@ export interface DistributionItem {
 
 export function DistributionRows({
   items,
-  emptyLabel = 'No data for this range',
 }: {
   items: DistributionItem[]
-  emptyLabel?: string
 }) {
   const total = items.reduce((sum, item) => sum + item.value, 0)
   if (total === 0) {
-    return <p className="py-6 text-center text-xs text-faint">{emptyLabel}</p>
+    return <p className="py-6 text-center text-xs text-faint">No data for this range</p>
   }
 
   return (

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Launch the unified controller against an already-running arm and perception stack."""
+"""Launch the sorter against the running physical demo stack."""
 from __future__ import annotations
 
 import os
@@ -14,40 +14,26 @@ from launch_ros.parameter_descriptions import ParameterValue
 
 def generate_launch_description() -> LaunchDescription:
     share = get_package_share_directory("cucumber_control")
-    params_file = os.path.join(share, "config", "demo.yaml")
+    paramsFile = os.path.join(share, "config", "demo.yaml")
 
-    parameters = {
-        "with_sort": ("true", bool),
-        "start_pose": ("scanning", str),
-        "stop_pose": ("rest", str),
-        "start_gripper": ("partial_open", str),
-        "stop_gripper": ("close", str),
-        "scan_pose": ("scanning", str),
-        "approach_height_m": ("0.08", float),
-        "lift_height_m": ("0.10", float),
-        "pick_z_offset_m": ("0.0", float),
-        "confidence_floor": ("0.5", float),
-        "constrain_orientation": ("true", bool),
-        "grasp_roll": ("3.14159", float),
-    }
-    args = [
-        DeclareLaunchArgument(name, default_value=default)
-        for name, (default, _) in parameters.items()
-    ]
+    scanPose = DeclareLaunchArgument(
+        "sort_scan_pose",
+        default_value="scanning",
+        choices=["scanning", "detect"],
+        description="Pose the arm holds while waiting for a cucumber.",
+    )
     node = Node(
         package="cucumber_control",
         executable="sort_controller",
         name="sort_controller",
         output="screen",
         parameters=[
-            params_file,
-            {name: ParameterValue(LaunchConfiguration(name), value_type=kind)
-             for name, (_, kind) in parameters.items()},
+            paramsFile,
+            {"scan_pose": ParameterValue(LaunchConfiguration("sort_scan_pose"), value_type=str)},
         ],
-        # The wrapper stops this launch before stopping MoveIt and allows the
-        # controller to cancel active motion and complete its return to rest.
+        # Leave time for goal cancellation and return to rest on shutdown.
         sigterm_timeout="45",
         sigkill_timeout="5",
     )
 
-    return LaunchDescription(args + [node])
+    return LaunchDescription([scanPose, node])

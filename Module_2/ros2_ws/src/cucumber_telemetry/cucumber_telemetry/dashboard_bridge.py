@@ -38,31 +38,31 @@ from cucumber_telemetry.records import (
     ARM_GRADING,
     ARM_IDLE,
     ARM_SORTING,
-    build_record,
-    iso_from_stamp,
+    buildRecord,
+    isoFromStamp,
 )
-from cucumber_telemetry.thresholds import load_thresholds, save_thresholds
+from cucumber_telemetry.thresholds import loadThresholds, saveThresholds
 
 
 DEFAULT_LIVE_FRAME_TOPIC = "/cucumber/vis_frame"
 LIVE_FRAME_MAX_AGE_S = 4.0
 
 
-def _is_raw_image_topic(topic: str) -> bool:
+def _isRawImageTopic(topic: str) -> bool:
     """True for an unmodified camera stream, false for inference overlays."""
     name = topic.rstrip("/").rsplit("/", 1)[-1].lower()
     return name.endswith("image_raw") and "vis" not in name
 
 
-def _select_live_frame_topic(configured: str) -> str:
+def _selectLiveFrameTopic(configured: str) -> str:
     """Use the segmentation preview by default and allow raw camera overrides."""
     topic = configured.strip()
-    if _is_raw_image_topic(topic):
+    if _isRawImageTopic(topic):
         return topic
     return DEFAULT_LIVE_FRAME_TOPIC
 
 
-def _find_repo_root() -> Path | None:
+def _findRepoRoot() -> Path | None:
     configured = os.environ.get("FYP_ROOT")
     if configured:
         return Path(configured).expanduser().resolve()
@@ -72,25 +72,25 @@ def _find_repo_root() -> Path | None:
     return None
 
 
-def _imgmsg_to_bgr(msg: Image) -> np.ndarray | None:
+def _imgmsgToBgr(message: Image) -> np.ndarray | None:
     try:
         from cv_bridge import CvBridge
 
-        return CvBridge().imgmsg_to_cv2(msg, desired_encoding="bgr8")
+        return CvBridge().imgmsg_to_cv2(message, desired_encoding="bgr8")
     except Exception:  # noqa: BLE001  (fall back to a manual decode)
         pass
 
-    h, w = int(msg.height), int(msg.width)
-    enc = (msg.encoding or "").lower()
+    imageHeight, imageWidth = int(message.height), int(message.width)
+    encoding = (message.encoding or "").lower()
     try:
-        if enc in ("bgr8", "8uc3"):
-            return np.frombuffer(msg.data, np.uint8).reshape(h, w, 3).copy()
-        if enc == "rgb8":
-            arr = np.frombuffer(msg.data, np.uint8).reshape(h, w, 3)
-            return arr[:, :, ::-1].copy()
-        if enc == "bgra8":
-            arr = np.frombuffer(msg.data, np.uint8).reshape(h, w, 4)
-            return arr[:, :, :3].copy()
+        if encoding in ("bgr8", "8uc3"):
+            return np.frombuffer(message.data, np.uint8).reshape(imageHeight, imageWidth, 3).copy()
+        if encoding == "rgb8":
+            pixelArray = np.frombuffer(message.data, np.uint8).reshape(imageHeight, imageWidth, 3)
+            return pixelArray[:, :, ::-1].copy()
+        if encoding == "bgra8":
+            pixelArray = np.frombuffer(message.data, np.uint8).reshape(imageHeight, imageWidth, 4)
+            return pixelArray[:, :, :3].copy()
     except Exception:  # noqa: BLE001
         return None
     return None
@@ -126,298 +126,298 @@ class DashboardBridge(Node):
         self.declare_parameter("config_path", "")
         self.declare_parameter("record_id_prefix", "cuke")
 
-        self._bind_host = str(self.get_parameter("bind_host").value)
-        self._http_port = int(self.get_parameter("http_port").value)
-        self._jpeg_quality = int(self.get_parameter("jpeg_quality").value)
-        self._preview_max_width = int(self.get_parameter("preview_max_width").value)
-        self._history_max = int(self.get_parameter("history_max").value)
-        self._frame_period = (
+        self._bindHost = str(self.get_parameter("bind_host").value)
+        self._httpPort = int(self.get_parameter("http_port").value)
+        self._jpegQuality = int(self.get_parameter("jpeg_quality").value)
+        self._previewMaxWidth = int(self.get_parameter("preview_max_width").value)
+        self._historyMax = int(self.get_parameter("history_max").value)
+        self._framePeriod = (
             1.0 / float(self.get_parameter("frame_throttle_hz").value)
             if float(self.get_parameter("frame_throttle_hz").value) > 0.0
             else 0.0
         )
-        self._detection_stale_s = float(self.get_parameter("detection_stale_s").value)
-        self._id_prefix = str(self.get_parameter("record_id_prefix").value)
-        self._cors = list(self.get_parameter("cors_origins").value)
+        self._detectionStaleS = float(self.get_parameter("detection_stale_s").value)
+        self._idPrefix = str(self.get_parameter("record_id_prefix").value)
+        self._corsOrigins = list(self.get_parameter("cors_origins").value)
 
-        configured_topic = str(self.get_parameter("live_frame_topic").value)
-        self._live_frame_topic = _select_live_frame_topic(configured_topic)
-        if self._live_frame_topic != configured_topic.strip():
+        configuredTopic = str(self.get_parameter("live_frame_topic").value)
+        self._liveFrameTopic = _selectLiveFrameTopic(configuredTopic)
+        if self._liveFrameTopic != configuredTopic.strip():
             self.get_logger().warn(
-                f"Unsupported live_frame_topic='{configured_topic}'; "
-                f"using '{self._live_frame_topic}' instead."
+                f"Unsupported live_frame_topic='{configuredTopic}'; "
+                f"using '{self._liveFrameTopic}' instead."
             )
 
-        repo = _find_repo_root()
-        if repo is None:
+        repositoryRoot = _findRepoRoot()
+        if repositoryRoot is None:
             raise RuntimeError("Dashboard source not found. Set FYP_ROOT to the repository root.")
-        dashboard_dir = repo / "cucumber-dashboard"
-        sys.path.insert(0, str(dashboard_dir))
+        dashboardDir = repositoryRoot / "cucumber-dashboard"
+        sys.path.insert(0, str(dashboardDir))
         from server.app import create_app
-        from server.config import load_settings
+        from server.config import loadSettings
         from server.db import RecordStore
 
-        public_host = str(self.get_parameter("public_host").value).strip()
-        public_base = f"http://{public_host}:{self._http_port}" if public_host else ""
-        config_path = str(self.get_parameter("config_path").value).strip()
-        self._config_path = (
-            Path(config_path).expanduser() if config_path else repo / "Module_1" / "config.yaml"
+        publicHost = str(self.get_parameter("public_host").value).strip()
+        publicBase = f"http://{publicHost}:{self._httpPort}" if publicHost else ""
+        configPath = str(self.get_parameter("config_path").value).strip()
+        self._configPath = (
+            Path(configPath).expanduser() if configPath else repositoryRoot / "Module_1" / "config.yaml"
         )
-        db_path = str(self.get_parameter("database_path").value).strip()
-        settings = load_settings()
+        dbPath = str(self.get_parameter("database_path").value).strip()
+        settings = loadSettings()
         settings = replace(
             settings,
-            db_path=Path(db_path).expanduser() if db_path else settings.db_path,
-            public_base_url=public_base,
-            robot_api_base_url="",
-            history_max=self._history_max,
-            fyp_root=repo,
+            databasePath=Path(dbPath).expanduser() if dbPath else settings.databasePath,
+            publicBaseUrl=publicBase,
+            robotApiBaseUrl="",
+            historyLimit=self._historyMax,
+            projectRoot=repositoryRoot,
         )
-        self._store = RecordStore(settings.db_path)
+        self._store = RecordStore(settings.databasePath)
 
         # State
         self._lock = threading.Lock()
-        self._curv: dict[str, dict] = {}
-        self._colour: dict[str, dict] = {}
-        self._live_frame: np.ndarray | None = None
-        self._live_frame_at = 0.0
-        self._live_frame_seq = 0
-        self._live_jpeg: bytes | None = None
-        self._live_jpeg_seq = -1
-        self._live_jpeg_lock = threading.Lock()
-        self._latest_grade_id: str | None = None
-        self._arm_status = ARM_IDLE
-        self._instance_ids: list[str] = []
-        self._last_detection = 0.0
-        self._next_frame_at = 0.0
+        self._curvatureResults: dict[str, dict] = {}
+        self._colourResults: dict[str, dict] = {}
+        self._liveFrame: np.ndarray | None = None
+        self._liveFrameAt = 0.0
+        self._liveFrameSeq = 0
+        self._liveJpeg: bytes | None = None
+        self._liveJpegSeq = -1
+        self._liveJpegLock = threading.Lock()
+        self._latestGradeId: str | None = None
+        self._armStatus = ARM_IDLE
+        self._instanceIds: list[str] = []
+        self._lastDetection = 0.0
+        self._nextFrameAt = 0.0
 
         # Subscriptions
         # Keep camera receipt runnable while the default group saves a grade.
-        self._camera_callbacks = MutuallyExclusiveCallbackGroup()
+        self._cameraCallbacks = MutuallyExclusiveCallbackGroup()
         self.create_subscription(
-            Image, self._live_frame_topic,
-            self._on_live_frame, QoSProfile(
+            Image, self._liveFrameTopic,
+            self._onLiveFrame, QoSProfile(
                 depth=1, reliability=qos_profile_sensor_data.reliability,
             ),
-            callback_group=self._camera_callbacks,
+            callback_group=self._cameraCallbacks,
         )
         self.create_subscription(
             CucumberDetection, str(self.get_parameter("detections_topic").value),
-            self._on_detection, 10,
+            self._onDetection, 10,
         )
         self.create_subscription(
             CurvatureResult, str(self.get_parameter("curvature_topic").value),
-            self._on_curvature, 10,
+            self._onCurvature, 10,
         )
         self.create_subscription(
             ColourResult, str(self.get_parameter("colour_topic").value),
-            self._on_colour, 10,
+            self._onColour, 10,
         )
         self.create_subscription(
             GradeResult, str(self.get_parameter("grade_topic").value),
-            self._on_grade, 10,
+            self._onGrade, 10,
         )
         self.create_subscription(
             Bool, str(self.get_parameter("scan_enable_topic").value),
-            self._on_scan, 10,
+            self._onScan, 10,
         )
 
         self.create_timer(1.0, self._tick)
 
-        self._app = create_app(settings, store=self._store, telemetry=self, cors_origins=self._cors)
-        self._start_server()
+        self._app = create_app(settings, store=self._store, telemetry=self, corsOrigins=self._corsOrigins)
+        self._startServer()
         self.get_logger().info(
-            f"Dashboard HTTP server listening on {self._bind_host}:{self._http_port} "
-            f"| SQLite {settings.db_path} | live feed {self._live_frame_topic}"
+            f"Dashboard HTTP server listening on {self._bindHost}:{self._httpPort} "
+            f"| SQLite {settings.databasePath} | live feed {self._liveFrameTopic}"
         )
-        if not (dashboard_dir / "dist" / "index.html").is_file():
+        if not (dashboardDir / "dist" / "index.html").is_file():
             self.get_logger().warn(
                 "Dashboard web assets missing. Run npm ci && npm run build in cucumber-dashboard, then restart."
             )
 
     # ROS callbacks
 
-    def _on_live_frame(self, msg: Image) -> None:
+    def _onLiveFrame(self, message: Image) -> None:
         now = time.monotonic()
         # Throttle before allocating/converting the full image.
         # HTTP viewers share the cached JPEG for each frame.
         with self._lock:
             # Allow slight arrival jitter when the input matches the preview rate.
-            if now + 0.1 * self._frame_period < self._next_frame_at:
+            if now + 0.1 * self._framePeriod < self._nextFrameAt:
                 return
-        frame = _imgmsg_to_bgr(msg)
+        frame = _imgmsgToBgr(message)
         if frame is None:
             return
         with self._lock:
-            self._live_frame = frame
-            self._live_frame_at = now
-            self._live_frame_seq += 1
-            self._next_frame_at = max(self._next_frame_at, now) + self._frame_period
+            self._liveFrame = frame
+            self._liveFrameAt = now
+            self._liveFrameSeq += 1
+            self._nextFrameAt = max(self._nextFrameAt, now) + self._framePeriod
 
-    def _on_detection(self, msg: CucumberDetection) -> None:
+    def _onDetection(self, message: CucumberDetection) -> None:
         with self._lock:
-            self._instance_ids = [str(msg.instance_id)] if msg.instance_id else []
-            self._last_detection = time.monotonic()
+            self._instanceIds = [str(message.instance_id)] if message.instance_id else []
+            self._lastDetection = time.monotonic()
 
-    def _on_curvature(self, msg: CurvatureResult) -> None:
+    def _onCurvature(self, message: CurvatureResult) -> None:
         with self._lock:
-            self._curv[str(msg.instance_id)] = {
-                "ratio": float(msg.ratio),
-                "category": str(msg.category),
-                "spine_length_px": float(msg.spine_length_px),
+            self._curvatureResults[str(message.instance_id)] = {
+                "ratio": float(message.ratio),
+                "category": str(message.category),
+                "spine_length_px": float(message.spine_length_px),
             }
 
-    def _on_colour(self, msg: ColourResult) -> None:
+    def _onColour(self, message: ColourResult) -> None:
         with self._lock:
-            self._colour[str(msg.instance_id)] = {
-                "grade": str(msg.grade),
-                "green_pct": float(msg.green_pct),
-                "yellow_pct": float(msg.yellow_pct),
-                "glare_pct": float(msg.glare_pct),
+            self._colourResults[str(message.instance_id)] = {
+                "grade": str(message.grade),
+                "green_pct": float(message.green_pct),
+                "yellow_pct": float(message.yellow_pct),
+                "glare_pct": float(message.glare_pct),
             }
 
-    def _on_scan(self, msg: Bool) -> None:
-        self._set_arm(ARM_IDLE if msg.data else ARM_SORTING)
+    def _onScan(self, message: Bool) -> None:
+        self._setArm(ARM_IDLE if message.data else ARM_SORTING)
 
-    def _on_grade(self, msg: GradeResult) -> None:
-        instance_id = str(msg.instance_id)
+    def _onGrade(self, message: GradeResult) -> None:
+        instanceId = str(message.instance_id)
         pick = {
-            "x": float(msg.pick_xyz.x),
-            "y": float(msg.pick_xyz.y),
-            "z": float(msg.pick_xyz.z),
-            "angle_rad": float(msg.pick_angle_rad),
+            "x": float(message.pick_xyz.x),
+            "y": float(message.pick_xyz.y),
+            "z": float(message.pick_xyz.z),
+            "angle_rad": float(message.pick_angle_rad),
         }
         coordinates = (pick["x"], pick["y"], pick["z"])
         if (
-            "no_grasp" in msg.flags
-            or "invalid_pick" in msg.flags
+            "no_grasp" in message.flags
+            or "invalid_pick" in message.flags
             or not all(math.isfinite(value) for value in coordinates)
             or all(abs(value) < 1e-6 for value in coordinates)
         ):
-            self.get_logger().info(f"Skipping dashboard record for {instance_id}: invalid grasp")
+            self.get_logger().info(f"Skipping dashboard record for {instanceId}: invalid grasp")
             return
 
-        stamp = msg.header.stamp
+        stamp = message.header.stamp
         with self._lock:
-            curvature = self._curv.get(instance_id)
-            colour = self._colour.get(instance_id)
+            curvature = self._curvatureResults.get(instanceId)
+            colour = self._colourResults.get(instanceId)
 
         # The old relay imported IDs without advancing the local counter.
         while True:
-            record_id = self._store.next_record_id(self._id_prefix)
-            if not (self._store.is_deleted(record_id) or self._store.record_exists(record_id)):
+            recordId = self._store.nextRecordId(self._idPrefix)
+            if not (self._store.isDeleted(recordId) or self._store.recordExists(recordId)):
                 break
-        image_blobs = {
+        imageBlobs = {
             kind: (bytes(data), "image/png")
             for kind, data in (
-                ("roi", msg.roi_png),
-                ("colorOverlay", msg.color_overlay_png),
-                ("curvatureOverlay", msg.curvature_overlay_png),
-                ("defects", msg.defects_png),
+                ("roi", message.roi_png),
+                ("colorOverlay", message.color_overlay_png),
+                ("curvatureOverlay", message.curvature_overlay_png),
+                ("defects", message.defects_png),
             )
             if data
         }
-        record = build_record(
-            record_id=record_id,
-            timestamp=iso_from_stamp(stamp.sec, stamp.nanosec),
-            grade=msg.grade,
-            confidence=msg.confidence,
-            flags=msg.flags,
+        record = buildRecord(
+            recordId=recordId,
+            timestamp=isoFromStamp(stamp.sec, stamp.nanosec),
+            grade=message.grade,
+            confidence=message.confidence,
+            flags=message.flags,
             curvature=curvature,
             colour=colour,
             defects={
-                "category": msg.defects.category,
-                "rot_pct": msg.defects.rot_pct,
-                "scar_pct": msg.defects.scar_pct,
+                "category": message.defects.category,
+                "rot_pct": message.defects.rot_pct,
+                "scar_pct": message.defects.scar_pct,
             },
             pick=pick,
-            arm_status=ARM_GRADING,
+            armStatus=ARM_GRADING,
             images={},
         )
-        self._store.add_record(record, image_blobs)
+        self._store.addRecord(record, imageBlobs)
 
         with self._lock:
-            self._latest_grade_id = record_id
-            self._arm_status = ARM_GRADING
+            self._latestGradeId = recordId
+            self._armStatus = ARM_GRADING
             # Bound the per-instance caches too.
-            for cache in (self._curv, self._colour):
-                while len(cache) > self._history_max:
+            for cache in (self._curvatureResults, self._colourResults):
+                while len(cache) > self._historyMax:
                     cache.pop(next(iter(cache)))
 
         self.get_logger().info(
-            f"record {record_id} grade {record['grade']} "
+            f"record {recordId} grade {record['grade']} "
             f"(conf {record['confidence']:.2f}) saved"
         )
 
     def _tick(self) -> None:
         now = time.monotonic()
         with self._lock:
-            stale = self._instance_ids and (now - self._last_detection) > self._detection_stale_s
+            stale = self._instanceIds and (now - self._lastDetection) > self._detectionStaleS
             if stale:
-                self._instance_ids = []
+                self._instanceIds = []
 
     # Helpers
 
-    def _set_arm(self, status: str) -> None:
+    def _setArm(self, status: str) -> None:
         with self._lock:
-            self._arm_status = status
+            self._armStatus = status
 
     # FastAPI app
 
     def live_jpeg(self) -> bytes | None:
         # Concurrent viewers share an encode. Take the snapshot after acquiring
         # the encoder lock so queued requests pick up the newest available frame.
-        with self._live_jpeg_lock:
+        with self._liveJpegLock:
             with self._lock:
-                seq = self._live_frame_seq
-                frame = self._live_frame
-                if frame is None or time.monotonic() - self._live_frame_at > LIVE_FRAME_MAX_AGE_S:
+                frameSequence = self._liveFrameSeq
+                frame = self._liveFrame
+                if frame is None or time.monotonic() - self._liveFrameAt > LIVE_FRAME_MAX_AGE_S:
                     return None
-            if self._live_jpeg_seq == seq:
-                return self._live_jpeg
+            if self._liveJpegSeq == frameSequence:
+                return self._liveJpeg
             height, width = frame.shape[:2]
-            if 0 < self._preview_max_width < width:
+            if 0 < self._previewMaxWidth < width:
                 size = (
-                    self._preview_max_width,
-                    max(1, round(height * self._preview_max_width / width)),
+                    self._previewMaxWidth,
+                    max(1, round(height * self._previewMaxWidth / width)),
                 )
                 frame = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
-            ok, buf = cv2.imencode(
-                ".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), self._jpeg_quality],
+            succeeded, encodedJpeg = cv2.imencode(
+                ".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), self._jpegQuality],
             )
-            if not ok:
+            if not succeeded:
                 return None
-            self._live_jpeg = buf.tobytes()
-            self._live_jpeg_seq = seq
-            return self._live_jpeg
+            self._liveJpeg = encodedJpeg.tobytes()
+            self._liveJpegSeq = frameSequence
+            return self._liveJpeg
 
-    def live_state(self, media_base: str) -> dict:
+    def live_state(self, mediaBase: str) -> dict:
         with self._lock:
             fresh = (
-                self._live_frame is not None
-                and time.monotonic() - self._live_frame_at <= LIVE_FRAME_MAX_AGE_S
+                self._liveFrame is not None
+                and time.monotonic() - self._liveFrameAt <= LIVE_FRAME_MAX_AGE_S
             )
             frame = {
-                "url": f"{media_base}/media/live.jpg?v={self._live_frame_seq}",
-                "instanceIds": list(self._instance_ids),
+                "url": f"{mediaBase}/media/live.jpg?v={self._liveFrameSeq}",
+                "instanceIds": list(self._instanceIds),
             } if fresh else None
             return {
-                "armStatus": self._arm_status,
-                "latestGradeId": self._latest_grade_id,
+                "armStatus": self._armStatus,
+                "latestGradeId": self._latestGradeId,
                 "frame": frame,
             }
 
     def get_thresholds(self) -> dict:
-        return load_thresholds(self._config_path)
+        return loadThresholds(self._configPath)
 
     def set_thresholds(self, payload: dict) -> None:
-        save_thresholds(self._config_path, payload)
+        saveThresholds(self._configPath, payload)
 
     # Lifecycle
 
-    def _start_server(self) -> None:
+    def _startServer(self) -> None:
         config = uvicorn.Config(
-            self._app, host=self._bind_host, port=self._http_port,
+            self._app, host=self._bindHost, port=self._httpPort,
             ws="none", log_level="warning", access_log=False,
         )
         self._server = uvicorn.Server(config)
@@ -431,8 +431,8 @@ class DashboardBridge(Node):
         self._thread.join(timeout=2.0)
 
 
-def main(args=None) -> None:
-    rclpy.init(args=args)
+def main(arguments=None) -> None:
+    rclpy.init(args=arguments)
     node = DashboardBridge()
     executor = MultiThreadedExecutor(num_threads=2)
     executor.add_node(node)

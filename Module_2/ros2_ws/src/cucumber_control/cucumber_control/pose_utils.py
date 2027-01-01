@@ -8,46 +8,46 @@ import math
 DOWN_ROLL = math.pi
 
 
-def rpy_to_quaternion(
+def rpyToQuaternion(
     roll: float, pitch: float, yaw: float
 ) -> tuple[float, float, float, float]:
     """Extrinsic XYZ (ROS convention) roll/pitch/yaw -> (x, y, z, w)."""
-    cr, sr = math.cos(roll * 0.5), math.sin(roll * 0.5)
-    cp, sp = math.cos(pitch * 0.5), math.sin(pitch * 0.5)
-    cy, sy = math.cos(yaw * 0.5), math.sin(yaw * 0.5)
+    cosHalfRoll, sinHalfRoll = math.cos(roll * 0.5), math.sin(roll * 0.5)
+    cosHalfPitch, sinHalfPitch = math.cos(pitch * 0.5), math.sin(pitch * 0.5)
+    cosHalfYaw, sinHalfYaw = math.cos(yaw * 0.5), math.sin(yaw * 0.5)
     return (
-        sr * cp * cy - cr * sp * sy,
-        cr * sp * cy + sr * cp * sy,
-        cr * cp * sy - sr * sp * cy,
-        cr * cp * cy + sr * sp * sy,
+        sinHalfRoll * cosHalfPitch * cosHalfYaw - cosHalfRoll * sinHalfPitch * sinHalfYaw,
+        cosHalfRoll * sinHalfPitch * cosHalfYaw + sinHalfRoll * cosHalfPitch * sinHalfYaw,
+        cosHalfRoll * cosHalfPitch * sinHalfYaw - sinHalfRoll * sinHalfPitch * cosHalfYaw,
+        cosHalfRoll * cosHalfPitch * cosHalfYaw + sinHalfRoll * sinHalfPitch * sinHalfYaw,
     )
 
 
-def down_yaw_quaternion(yaw: float, roll: float = DOWN_ROLL) -> tuple[float, float, float, float]:
+def downYawQuaternion(yaw: float, roll: float = DOWN_ROLL) -> tuple[float, float, float, float]:
     """Gripper-down orientation rotated by ``yaw`` about the base Z axis."""
-    return rpy_to_quaternion(roll, 0.0, yaw)
+    return rpyToQuaternion(roll, 0.0, yaw)
 
 
-def is_valid_pick(x: float, y: float, z: float, eps: float = 1e-6) -> bool:
+def isValidPick(positionX: float, positionY: float, positionZ: float, epsilon: float = 1e-6) -> bool:
     """False for the all-zero / non-finite grasp target (safety gate)."""
-    if not all(math.isfinite(v) for v in (x, y, z)):
+    if not all(math.isfinite(coordinate) for coordinate in (positionX, positionY, positionZ)):
         return False
-    return not (abs(x) < eps and abs(y) < eps and abs(z) < eps)
+    return not (abs(positionX) < epsilon and abs(positionY) < epsilon and abs(positionZ) < epsilon)
 
 
-def clamp_z(z: float, tray_z: float, tol: float) -> float:
+def clampZ(positionZ: float, trayZ: float, tolerance: float) -> float:
     """Clamp a computed pick height to within ``tol`` of the tray plane."""
-    return max(tray_z - tol, min(tray_z + tol, z))
+    return max(trayZ - tolerance, min(trayZ + tolerance, positionZ))
 
 
-def actionable_grade(
+def actionableGrade(
     grade: str,
     confidence: float,
     flags,
-    x: float,
-    y: float,
-    z: float,
-    conf_floor: float,
+    positionX: float,
+    positionY: float,
+    positionZ: float,
+    confidenceFloor: float,
 ) -> tuple[bool, str]:
     """Return ``(ok, reason)`` — the safety gate before any arm motion.
 
@@ -57,10 +57,10 @@ def actionable_grade(
     """
     if "no_grasp" in (flags or []):
         return False, "no_grasp"
-    if confidence < conf_floor:
+    if confidence < confidenceFloor:
         return False, "low_confidence"
     if str(grade).strip().upper() not in {"A", "B", "C"}:
         return False, "unknown_grade"
-    if not is_valid_pick(x, y, z):
+    if not isValidPick(positionX, positionY, positionZ):
         return False, "invalid_pick"
     return True, ""

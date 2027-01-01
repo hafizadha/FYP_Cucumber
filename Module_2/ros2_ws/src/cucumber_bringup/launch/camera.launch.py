@@ -14,12 +14,12 @@ from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 
 
 def generate_launch_description() -> LaunchDescription:
-    bringup_share = get_package_share_directory("cucumber_bringup")
-    camera_xml = PathJoinSubstitution(
-        [bringup_share, "launch", "orbbec_gemini_respawn.launch.xml"]
+    bringupShare = get_package_share_directory("cucumber_bringup")
+    cameraXml = PathJoinSubstitution(
+        [bringupShare, "launch", "orbbec_gemini_respawn.launch.xml"]
     )
 
-    args = [
+    arguments = [
         DeclareLaunchArgument("camera_name", default_value="camera"),
         DeclareLaunchArgument("serial_number", default_value=""),
         DeclareLaunchArgument(
@@ -53,7 +53,7 @@ def generate_launch_description() -> LaunchDescription:
     ]
 
     camera = IncludeLaunchDescription(
-        FrontendLaunchDescriptionSource(camera_xml),
+        FrontendLaunchDescriptionSource(cameraXml),
         launch_arguments={
             "camera_name": LaunchConfiguration("camera_name"),
             "serial_number": LaunchConfiguration("serial_number"),
@@ -76,7 +76,7 @@ def generate_launch_description() -> LaunchDescription:
     # The Orbbec driver applies auto-exposure itself but never touches auto
     # white balance, so a previously disabled AWB persists on the device. Always
     # turn it back on once the camera node exposes its control service.
-    enable_awb = ExecuteProcess(
+    enableAwb = ExecuteProcess(
         cmd=[
             "bash",
             "-lc",
@@ -96,4 +96,4 @@ def generate_launch_description() -> LaunchDescription:
         output="screen",
     )
 
-    return LaunchDescription(args + [camera, enable_awb])
+    return LaunchDescription(arguments + [camera, enableAwb])

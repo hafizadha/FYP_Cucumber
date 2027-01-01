@@ -5,21 +5,21 @@ import math
 class StabilityGate:
     def __init__(
         self,
-        required_frames: int = 5,
-        eps_centroid_px: float = 5.0,
-        eps_area_frac: float = 0.05,
-        timeout_s: float = 3.0,
+        requiredFrames: int = 5,
+        epsCentroidPx: float = 5.0,
+        epsAreaFrac: float = 0.05,
+        timeoutS: float = 3.0,
     ) -> None:
-        if required_frames < 1:
+        if requiredFrames < 1:
             raise ValueError("required_frames must be >= 1")
-        self.required_frames = int(required_frames)
-        self.eps_centroid_px = float(eps_centroid_px)
-        self.eps_area_frac = float(eps_area_frac)
-        self.timeout_s = float(timeout_s)
+        self.requiredFrames = int(requiredFrames)
+        self.epsCentroidPx = float(epsCentroidPx)
+        self.epsAreaFrac = float(epsAreaFrac)
+        self.timeoutS = float(timeoutS)
 
         self.prev: tuple[tuple[float, float], int] | None = None
         self._count = 0
-        self.track_start: float | None = None
+        self.trackStart: float | None = None
 
     @property
     def count(self) -> int:
@@ -32,22 +32,22 @@ class StabilityGate:
     def reset(self) -> None:
         self.prev = None
         self._count = 0
-        self.track_start = None
+        self.trackStart = None
 
     def update(self, centroid: tuple[float, float], area: int, now: float) -> bool:
         if self.prev is None:
             # Start a new track and wait for more frames.
             self.prev = (centroid, area)
             self._count = 1
-            self.track_start = now
+            self.trackStart = now
             return False
 
-        previous_centroid, previous_area = self.prev  # Last observed position and area.
-        centroid_distance = math.hypot(centroid[0] - previous_centroid[0], centroid[1] - previous_centroid[1])
-        area_change = abs(area - previous_area) / max(previous_area, 1)
+        previousCentroid, previousArea = self.prev  # Last observed position and area.
+        centroidDistance = math.hypot(centroid[0] - previousCentroid[0], centroid[1] - previousCentroid[1])
+        areaChange = abs(area - previousArea) / max(previousArea, 1)
 
         # Count consecutive frames with little movement.
-        if centroid_distance <= self.eps_centroid_px and area_change <= self.eps_area_frac:
+        if centroidDistance <= self.epsCentroidPx and areaChange <= self.epsAreaFrac:
             self._count += 1
         else:
             self._count = 1
@@ -56,13 +56,13 @@ class StabilityGate:
         self.prev = (centroid, area)
 
         # The cucumber is stable after enough still frames.
-        if self._count >= self.required_frames:
+        if self._count >= self.requiredFrames:
             return True
 
 
         # Allow analysis after the configured timeout as well.
-        if self.track_start is not None and self.timeout_s > 0.0:
-            if (now - self.track_start) >= self.timeout_s:
+        if self.trackStart is not None and self.timeoutS > 0.0:
+            if (now - self.trackStart) >= self.timeoutS:
                 return True
 
         return False

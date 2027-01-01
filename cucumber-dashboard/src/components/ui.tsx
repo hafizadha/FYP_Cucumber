@@ -60,13 +60,11 @@ const GRADE_STYLES: Record<Grade, string> = {
   C: 'bg-grade-c/15 text-grade-c ring-grade-c/40',
 }
 
-export function GradeBadge({ grade, size = 'md' }: { grade: Grade; size?: 'sm' | 'md' | 'lg' }) {
+export function GradeBadge({ grade, size }: { grade: Grade; size: 'sm' | 'lg' }) {
   const dims =
     size === 'lg'
       ? 'h-16 w-16 text-3xl'
-      : size === 'sm'
-        ? 'h-7 w-7 text-sm'
-        : 'h-9 w-9 text-lg'
+      : 'h-7 w-7 text-sm'
   return (
     <span
       className={`inline-flex items-center justify-center rounded-lg font-bold ring-1 ${dims} ${GRADE_STYLES[grade]}`}
@@ -99,10 +97,9 @@ export function Pill({ label }: { label: string }) {
   )
 }
 
-const BAR_TONES: Record<string, string> = {
+const BAR_TONES = {
   green: 'bg-grade-a',
   yellow: 'bg-grade-b',
-  glare: 'bg-faint',
   rot: 'bg-grade-c',
   scar: 'bg-grade-b',
 }
@@ -111,13 +108,13 @@ export function MetricBar({
   label,
   value,
   display,
-  tone = 'green',
+  tone,
   max = 100,
 }: {
   label: string
   value: number
-  display?: string
-  tone?: keyof typeof BAR_TONES
+  display: string
+  tone: keyof typeof BAR_TONES
   max?: number
 }) {
   const pct = Math.max(0, Math.min(100, (value / max) * 100))
@@ -125,7 +122,7 @@ export function MetricBar({
     <div>
       <div className="mb-1 flex items-center justify-between text-xs">
         <span className="text-muted">{label}</span>
-        <span className="font-medium text-fg">{display ?? `${value.toFixed(1)}`}</span>
+        <span className="font-medium text-fg">{display}</span>
       </div>
       <div className="h-2 w-full overflow-hidden rounded-full bg-surface-3">
         <div

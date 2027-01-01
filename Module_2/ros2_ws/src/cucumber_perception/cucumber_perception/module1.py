@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 @lru_cache(maxsize=1)
-def module1_scripts_dir() -> Path | None:
+def module1ScriptsDir() -> Path | None:
     """Return the ``Module_1/scripts`` directory, searching upward from here."""
     for parent in Path(__file__).resolve().parents:
         candidate = parent / "Module_1" / "scripts"
@@ -16,12 +16,12 @@ def module1_scripts_dir() -> Path | None:
     return None
 
 
-def ensure_module1_on_path() -> Path | None:
+def ensureModule1OnPath() -> Path | None:
     """Add ``Module_1/scripts`` to ``sys.path`` (idempotent)."""
-    scripts = module1_scripts_dir()
+    scripts = module1ScriptsDir()
     if scripts is None:
         return None
-    path_str = str(scripts)
-    if path_str not in sys.path:
-        sys.path.insert(0, path_str)
+    pathStr = str(scripts)
+    if pathStr not in sys.path:
+        sys.path.insert(0, pathStr)
     return scripts

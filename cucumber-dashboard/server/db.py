@@ -62,56 +62,56 @@ class RecordStore:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path).expanduser()
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with closing(self._connect()) as conn, conn:
-            conn.execute("PRAGMA journal_mode = WAL")
-            conn.executescript(SCHEMA)
+        with closing(self._connect()) as connection, connection:
+            connection.execute("PRAGMA journal_mode = WAL")
+            connection.executescript(SCHEMA)
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=5.0)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON")
-        return conn
+        connection = sqlite3.connect(self.path, timeout=5.0)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        return connection
 
-    def next_record_id(self, prefix: str = "cuke", name: str = "record") -> str:
-        with closing(self._connect()) as conn, conn:
-            conn.execute(
+    def nextRecordId(self, prefix: str = "cuke", name: str = "record") -> str:
+        with closing(self._connect()) as connection, connection:
+            connection.execute(
                 """
                 INSERT INTO counters (name, value) VALUES (?, 1)
                 ON CONFLICT (name) DO UPDATE SET value = value + 1
                 """,
                 (name,),
             )
-            value = conn.execute(
+            value = connection.execute(
                 "SELECT value FROM counters WHERE name = ?", (name,)
             ).fetchone()[0]
         return f"{prefix}_{int(value):04d}"
 
-    def add_record(
+    def addRecord(
         self,
         record: dict,
         images: Mapping[str, tuple[bytes, str]],
     ) -> None:
-        self._write_record(record, images, replace_images=True)
+        self._writeRecord(record, images, replaceImages=True)
 
-    def upsert_record(
+    def upsertRecord(
         self,
         record: dict,
         images: Mapping[str, tuple[bytes, str]] | None = None,
     ) -> None:
-        self._write_record(record, images or {}, replace_images=False)
+        self._writeRecord(record, images or {}, replaceImages=False)
 
-    def _write_record(
+    def _writeRecord(
         self,
         record: dict,
         images: Mapping[str, tuple[bytes, str]],
-        replace_images: bool,
+        replaceImages: bool,
     ) -> None:
         curvature = record.get("curvature") or {}
         colour = record.get("colour") or {}
         defects = record.get("defects") or {}
-        pick = record.get("pick") or {}
+        pickTarget = record.get("pick") or {}
         # ROS sends zero placeholders when no base-frame grasp is available.
-        has_pick = bool(pick) and "no_grasp" not in (record.get("flags") or [])
+        hasPick = bool(pickTarget) and "no_grasp" not in (record.get("flags") or [])
 
         values = (
             str(record["id"]),
@@ -130,16 +130,16 @@ class RecordStore:
             str(defects.get("category", "UNKNOWN")),
             float(defects.get("rotPct", 0.0)),
             float(defects.get("scarPct", 0.0)),
-            float(pick["x"]) if has_pick else None,
-            float(pick["y"]) if has_pick else None,
-            float(pick["z"]) if has_pick else None,
-            float(pick["angleRad"]) if has_pick else None,
+            float(pickTarget["x"]) if hasPick else None,
+            float(pickTarget["y"]) if hasPick else None,
+            float(pickTarget["z"]) if hasPick else None,
+            float(pickTarget["angleRad"]) if hasPick else None,
             record.get("armStatus"),
             datetime.now(timezone.utc).isoformat(),
         )
 
-        with closing(self._connect()) as conn, conn:
-            conn.execute(
+        with closing(self._connect()) as connection, connection:
+            connection.execute(
                 """
                 INSERT INTO records (
                     id, timestamp, grade, confidence, flags,
@@ -183,12 +183,12 @@ class RecordStore:
                 """,
                 values,
             )
-            if replace_images:
-                conn.execute(
+            if replaceImages:
+                connection.execute(
                     "DELETE FROM record_images WHERE record_id = ?", (record["id"],)
                 )
             if images:
-                conn.executemany(
+                connection.executemany(
                     """
                     INSERT INTO record_images (record_id, kind, mime_type, data)
                     VALUES (?, ?, ?, ?)
@@ -199,98 +199,98 @@ class RecordStore:
                     [
                         (
                             record["id"],
-                            kind,
-                            mime_type,
-                            sqlite3.Binary(data),
+                            imageKind,
+                            mimeType,
+                            sqlite3.Binary(imageBytes),
                         )
-                        for kind, (data, mime_type) in images.items()
+                        for imageKind, (imageBytes, mimeType) in images.items()
                     ],
                 )
 
-    def all_record_ids(self) -> list[str]:
-        with closing(self._connect()) as conn:
-            rows = conn.execute(
+    def allRecordIds(self) -> list[str]:
+        with closing(self._connect()) as connection:
+            recordRows = connection.execute(
                 "SELECT id FROM records ORDER BY timestamp DESC"
             ).fetchall()
-        return [str(row["id"]) for row in rows]
+        return [str(recordRow["id"]) for recordRow in recordRows]
 
-    def delete_images(
-        self, record_id: str, kinds: list[str] | None = None
+    def deleteImages(
+        self, recordId: str, kinds: list[str] | None = None
     ) -> None:
-        with closing(self._connect()) as conn, conn:
+        with closing(self._connect()) as connection, connection:
             if kinds is None:
-                conn.execute(
+                connection.execute(
                     "DELETE FROM record_images WHERE record_id = ?",
-                    (record_id,),
+                    (recordId,),
                 )
                 return
-            conn.executemany(
+            connection.executemany(
                 "DELETE FROM record_images WHERE record_id = ? AND kind = ?",
-                [(record_id, kind) for kind in kinds],
+                [(recordId, imageKind) for imageKind in kinds],
             )
 
-    def replace_images(
-        self, record_id: str, images: Mapping[str, tuple[bytes, str]]
+    def replaceImages(
+        self, recordId: str, images: Mapping[str, tuple[bytes, str]]
     ) -> None:
-        with closing(self._connect()) as conn, conn:
-            conn.execute(
-                "DELETE FROM record_images WHERE record_id = ?", (record_id,)
+        with closing(self._connect()) as connection, connection:
+            connection.execute(
+                "DELETE FROM record_images WHERE record_id = ?", (recordId,)
             )
             if images:
-                conn.executemany(
+                connection.executemany(
                     """
                     INSERT INTO record_images (record_id, kind, mime_type, data)
                     VALUES (?, ?, ?, ?)
                     """,
                     [
                         (
-                            record_id,
-                            kind,
-                            mime_type,
-                            sqlite3.Binary(data),
+                            recordId,
+                            imageKind,
+                            mimeType,
+                            sqlite3.Binary(imageBytes),
                         )
-                        for kind, (data, mime_type) in images.items()
+                        for imageKind, (imageBytes, mimeType) in images.items()
                     ],
                 )
 
-    def record_exists(self, record_id: str) -> bool:
-        with closing(self._connect()) as conn:
-            row = conn.execute(
-                "SELECT 1 FROM records WHERE id = ?", (record_id,)
+    def recordExists(self, recordId: str) -> bool:
+        with closing(self._connect()) as connection:
+            recordRow = connection.execute(
+                "SELECT 1 FROM records WHERE id = ?", (recordId,)
             ).fetchone()
-        return row is not None
+        return recordRow is not None
 
-    def delete_record(self, record_id: str) -> bool:
-        with closing(self._connect()) as conn, conn:
-            cursor = conn.execute("DELETE FROM records WHERE id = ?", (record_id,))
+    def deleteRecord(self, recordId: str) -> bool:
+        with closing(self._connect()) as connection, connection:
+            cursor = connection.execute("DELETE FROM records WHERE id = ?", (recordId,))
             if cursor.rowcount == 0:
                 return False
-            conn.execute(
+            connection.execute(
                 """
                 INSERT INTO deleted_records (id, deleted_at) VALUES (?, ?)
                 ON CONFLICT (id) DO UPDATE SET deleted_at = excluded.deleted_at
                 """,
-                (record_id, datetime.now(timezone.utc).isoformat()),
+                (recordId, datetime.now(timezone.utc).isoformat()),
             )
         return True
 
-    def is_deleted(self, record_id: str) -> bool:
-        with closing(self._connect()) as conn:
-            row = conn.execute(
-                "SELECT 1 FROM deleted_records WHERE id = ?", (record_id,)
+    def isDeleted(self, recordId: str) -> bool:
+        with closing(self._connect()) as connection:
+            recordRow = connection.execute(
+                "SELECT 1 FROM deleted_records WHERE id = ?", (recordId,)
             ).fetchone()
-        return row is not None
+        return recordRow is not None
 
-    def image_kinds(self, record_id: str) -> set[str]:
-        with closing(self._connect()) as conn:
-            rows = conn.execute(
-                "SELECT kind FROM record_images WHERE record_id = ?", (record_id,)
+    def imageKinds(self, recordId: str) -> set[str]:
+        with closing(self._connect()) as connection:
+            recordRows = connection.execute(
+                "SELECT kind FROM record_images WHERE record_id = ?", (recordId,)
             ).fetchall()
-        return {str(row["kind"]) for row in rows}
+        return {str(recordRow["kind"]) for recordRow in recordRows}
 
-    def list_records(self, limit: int, media_base: str) -> list[dict]:
-        with closing(self._connect()) as conn:
-            rows = conn.execute(
+    def listRecords(self, limit: int, mediaBase: str) -> list[dict]:
+        with closing(self._connect()) as connection:
+            recordRows = connection.execute(
                 """
                 SELECT r.*, GROUP_CONCAT(i.kind) AS image_kinds
                 FROM records AS r
@@ -301,11 +301,11 @@ class RecordStore:
                 """,
                 (max(1, int(limit)),),
             ).fetchall()
-        return [self._row_to_record(row, media_base) for row in rows]
+        return [self._rowToRecord(recordRow, mediaBase) for recordRow in recordRows]
 
-    def get_record(self, record_id: str, media_base: str) -> dict | None:
-        with closing(self._connect()) as conn:
-            row = conn.execute(
+    def getRecord(self, recordId: str, mediaBase: str) -> dict | None:
+        with closing(self._connect()) as connection:
+            recordRow = connection.execute(
                 """
                 SELECT r.*, GROUP_CONCAT(i.kind) AS image_kinds
                 FROM records AS r
@@ -313,68 +313,68 @@ class RecordStore:
                 WHERE r.id = ?
                 GROUP BY r.id
                 """,
-                (record_id,),
+                (recordId,),
             ).fetchone()
-        return self._row_to_record(row, media_base) if row is not None else None
+        return self._rowToRecord(recordRow, mediaBase) if recordRow is not None else None
 
-    def get_image(self, record_id: str, kind: str) -> tuple[bytes, str] | None:
-        with closing(self._connect()) as conn:
-            row = conn.execute(
+    def getImage(self, recordId: str, imageKind: str) -> tuple[bytes, str] | None:
+        with closing(self._connect()) as connection:
+            recordRow = connection.execute(
                 """
                 SELECT mime_type, data FROM record_images
                 WHERE record_id = ? AND kind = ?
                 """,
-                (record_id, kind),
+                (recordId, imageKind),
             ).fetchone()
-        if row is None:
+        if recordRow is None:
             return None
-        return bytes(row["data"]), str(row["mime_type"])
+        return bytes(recordRow["data"]), str(recordRow["mime_type"])
 
     def count(self) -> int:
-        with closing(self._connect()) as conn:
-            return int(conn.execute("SELECT COUNT(*) FROM records").fetchone()[0])
+        with closing(self._connect()) as connection:
+            return int(connection.execute("SELECT COUNT(*) FROM records").fetchone()[0])
 
-    def _row_to_record(self, row: sqlite3.Row, media_base: str) -> dict:
+    def _rowToRecord(self, recordRow: sqlite3.Row, mediaBase: str) -> dict:
         record = {
-            "id": row["id"],
-            "timestamp": row["timestamp"],
-            "grade": row["grade"],
-            "confidence": row["confidence"],
-            "flags": json.loads(row["flags"] or "[]"),
+            "id": recordRow["id"],
+            "timestamp": recordRow["timestamp"],
+            "grade": recordRow["grade"],
+            "confidence": recordRow["confidence"],
+            "flags": json.loads(recordRow["flags"] or "[]"),
             "curvature": {
-                "ratio": row["curvature_ratio"],
-                "category": row["curvature_category"],
-                "spineLengthPx": row["curvature_spine_length_px"],
-                "straightness": row["curvature_straightness"],
+                "ratio": recordRow["curvature_ratio"],
+                "category": recordRow["curvature_category"],
+                "spineLengthPx": recordRow["curvature_spine_length_px"],
+                "straightness": recordRow["curvature_straightness"],
             },
             "colour": {
-                "grade": row["colour_grade"],
-                "greenPct": row["colour_green_pct"],
-                "yellowPct": row["colour_yellow_pct"],
-                "glarePct": row["colour_glare_pct"],
+                "grade": recordRow["colour_grade"],
+                "greenPct": recordRow["colour_green_pct"],
+                "yellowPct": recordRow["colour_yellow_pct"],
+                "glarePct": recordRow["colour_glare_pct"],
             },
             "defects": {
-                "category": row["defect_category"],
-                "rotPct": row["defect_rot_pct"],
-                "scarPct": row["defect_scar_pct"],
+                "category": recordRow["defect_category"],
+                "rotPct": recordRow["defect_rot_pct"],
+                "scarPct": recordRow["defect_scar_pct"],
             },
             "images": {},
         }
 
-        kinds = str(row["image_kinds"] or "")
-        for kind in (k for k in kinds.split(",") if k):
-            record["images"][kind] = (
-                f"{media_base}/media/records/{record['id']}/{kind}"
+        kinds = str(recordRow["image_kinds"] or "")
+        for imageKind in (imageKey for imageKey in kinds.split(",") if imageKey):
+            record["images"][imageKind] = (
+                f"{mediaBase}/media/records/{record['id']}/{imageKind}"
             )
 
-        if row["pick_x"] is not None:
+        if recordRow["pick_x"] is not None:
             record["pick"] = {
-                "x": row["pick_x"],
-                "y": row["pick_y"],
-                "z": row["pick_z"],
-                "angleRad": row["pick_angle_rad"],
+                "x": recordRow["pick_x"],
+                "y": recordRow["pick_y"],
+                "z": recordRow["pick_z"],
+                "angleRad": recordRow["pick_angle_rad"],
             }
-        if row["arm_status"]:
-            record["armStatus"] = row["arm_status"]
+        if recordRow["arm_status"]:
+            record["armStatus"] = recordRow["arm_status"]
 
         return record

@@ -38,7 +38,7 @@ DEFAULT_SETTINGS: dict = {
 }
 
 # (config section, config key, (settings group, settings key), type)
-_MAP: list[tuple[str, str, tuple[str, str], type]] = [
+_SETTING_FIELDS: list[tuple[str, str, tuple[str, str], type]] = [
     ("inference", "imgsz", ("inference", "imgsz"), int),
     ("inference", "conf", ("inference", "conf"), float),
     ("inference", "iou", ("inference", "iou"), float),
@@ -79,39 +79,39 @@ def _setting(settings: dict, group: str, key: str, default):
         return default
 
 
-def config_to_settings(cfg: dict) -> dict:
+def configToSettings(config: dict) -> dict:
     """Convert a parsed ``config.yaml`` dict to dashboard ``ThresholdSettings``."""
-    cfg = cfg or {}
-    out = {
+    config = config or {}
+    outputLines = {
         "inference": dict(DEFAULT_SETTINGS["inference"]),
         "curvature": dict(DEFAULT_SETTINGS["curvature"]),
         "colour": dict(DEFAULT_SETTINGS["colour"]),
         "defects": dict(DEFAULT_SETTINGS["defects"]),
         "grading": dict(DEFAULT_SETTINGS["grading"]),
     }
-    for section, key, (group, setting_key), kind in _MAP:
+    for section, key, (group, settingKey), kind in _SETTING_FIELDS:
         try:
-            raw = cfg[section][key]
+            raw = config[section][key]
         except (KeyError, TypeError):
             continue
         try:
-            out[group][setting_key] = kind(raw)
+            outputLines[group][settingKey] = kind(raw)
         except (TypeError, ValueError):
             continue
-    return out
+    return outputLines
 
 
-def load_thresholds(path: str | Path) -> dict:
+def loadThresholds(path: str | Path) -> dict:
     """Read ``Module_1/config.yaml`` and return ``ThresholdSettings``."""
-    p = Path(path)
-    if not p.is_file():
-        return {k: dict(v) for k, v in DEFAULT_SETTINGS.items()}
-    with p.open("r", encoding="utf-8") as fh:
-        cfg = yaml.safe_load(fh) or {}
-    return config_to_settings(cfg)
+    configPath = Path(path)
+    if not configPath.is_file():
+        return {keyName: dict(sectionValues) for keyName, sectionValues in DEFAULT_SETTINGS.items()}
+    with configPath.open("r", encoding="utf-8") as configFile:
+        config = yaml.safe_load(configFile) or {}
+    return configToSettings(config)
 
 
-def _format_value(value) -> str:
+def _formatValue(value) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, int):
@@ -120,52 +120,52 @@ def _format_value(value) -> str:
     return "%g" % float(value)
 
 
-def _target_values(settings: dict) -> dict[tuple[str, str], str]:
+def _targetValues(settings: dict) -> dict[tuple[str, str], str]:
     targets: dict[tuple[str, str], str] = {}
-    for section, key, (group, setting_key), kind in _MAP:
-        default = DEFAULT_SETTINGS[group][setting_key]
-        raw = _setting(settings, group, setting_key, default)
+    for section, key, (group, settingKey), kind in _SETTING_FIELDS:
+        default = DEFAULT_SETTINGS[group][settingKey]
+        raw = _setting(settings, group, settingKey, default)
         try:
             coerced = kind(raw)
         except (TypeError, ValueError):
             coerced = kind(default)
-        targets[(section, key)] = _format_value(coerced)
+        targets[(section, key)] = _formatValue(coerced)
     return targets
 
 
-def render_config(text: str, settings: dict) -> str:
+def renderConfig(text: str, settings: dict) -> str:
     """Return ``text`` with mapped scalar values replaced, comments intact."""
-    targets = _target_values(settings)
+    targets = _targetValues(settings)
     section: str | None = None
     lines = text.splitlines(keepends=True)
-    out: list[str] = []
+    outputLines: list[str] = []
     for line in lines:
-        section_match = _SECTION_RE.match(line.rstrip("\n"))
-        if section_match:
-            section = section_match.group(1)
-            out.append(line)
+        sectionMatch = _SECTION_RE.match(line.rstrip("\n"))
+        if sectionMatch:
+            section = sectionMatch.group(1)
+            outputLines.append(line)
             continue
         scalar = _SCALAR_RE.match(line.rstrip("\n"))
         if scalar and section is not None and (section, scalar.group("key")) in targets:
-            new_value = targets[(section, scalar.group("key"))]
+            newValue = targets[(section, scalar.group("key"))]
             trail = scalar.group("trail") or ""
             newline = "\n" if line.endswith("\n") else ""
-            out.append(
+            outputLines.append(
                 f"{scalar.group('indent')}{scalar.group('key')}:"
-                f"{scalar.group('gap')}{new_value}{trail}{newline}"
+                f"{scalar.group('gap')}{newValue}{trail}{newline}"
             )
             continue
-        out.append(line)
-    return "".join(out)
+        outputLines.append(line)
+    return "".join(outputLines)
 
 
-def save_thresholds(
+def saveThresholds(
     path: str | Path, settings: dict, *, backup: bool = True
 ) -> None:
     """Persist ``settings`` into ``config.yaml`` preserving comments."""
-    p = Path(path)
-    original = p.read_text(encoding="utf-8") if p.is_file() else ""
+    configPath = Path(path)
+    original = configPath.read_text(encoding="utf-8") if configPath.is_file() else ""
     if backup and original:
-        backup_path = p.with_suffix(p.suffix + ".bak")
-        backup_path.write_text(original, encoding="utf-8")
-    p.write_text(render_config(original, settings), encoding="utf-8")
+        backupPath = configPath.with_suffix(configPath.suffix + ".bak")
+        backupPath.write_text(original, encoding="utf-8")
+    configPath.write_text(renderConfig(original, settings), encoding="utf-8")

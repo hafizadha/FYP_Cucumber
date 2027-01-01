@@ -13,16 +13,16 @@ COLOUR_KEYS = ("A", "B", "C", "UNKNOWN")
 DEFECT_KEYS = ("A", "B", "C", "UNKNOWN")
 
 
-def _parse_timestamp(value: Any) -> datetime | None:
+def _parseTimestamp(value: Any) -> datetime | None:
     if value is None:
         return None
-    text = str(value).strip()
-    if not text:
+    timestampText = str(value).strip()
+    if not timestampText:
         return None
-    if text.endswith("Z"):
-        text = f"{text[:-1]}+00:00"
+    if timestampText.endswith("Z"):
+        timestampText = f"{timestampText[:-1]}+00:00"
     try:
-        parsed = datetime.fromisoformat(text)
+        parsed = datetime.fromisoformat(timestampText)
     except ValueError:
         return None
     if parsed.tzinfo is None:
@@ -30,7 +30,7 @@ def _parse_timestamp(value: Any) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
-def _flags(value: Any) -> list[str]:
+def _parseFlags(value: Any) -> list[str]:
     try:
         parsed = json.loads(value or "[]")
     except (TypeError, ValueError):
@@ -38,14 +38,14 @@ def _flags(value: Any) -> list[str]:
     return [str(flag) for flag in parsed] if isinstance(parsed, list) else []
 
 
-def _counts(
+def _countCategories(
     records: list[tuple[datetime, sqlite3.Row]],
     field: str,
     keys: tuple[str, ...],
 ) -> dict[str, int]:
     counts = {key: 0 for key in keys}
-    for _, row in records:
-        value = str(row[field] or "UNKNOWN").upper()
+    for _, recordRow in records:
+        value = str(recordRow[field] or "UNKNOWN").upper()
         if field == "curvature_category" and value not in CURVATURE_KEYS:
             value = "UNKNOWN"
         counts[value] = counts.get(value, 0) + 1
@@ -57,14 +57,14 @@ def _average(
 ) -> float:
     if not records:
         return 0.0
-    total = sum(float(row[field] or 0.0) for _, row in records)
+    total = sum(float(recordRow[field] or 0.0) for _, recordRow in records)
     return round(total / len(records), digits)
 
 
-def _fetch_rows(db_path: Path) -> list[sqlite3.Row]:
-    with closing(sqlite3.connect(db_path, timeout=5.0)) as conn:
-        conn.row_factory = sqlite3.Row
-        return conn.execute(
+def _fetchRecordRows(databasePath: Path) -> list[sqlite3.Row]:
+    with closing(sqlite3.connect(databasePath, timeout=5.0)) as connection:
+        connection.row_factory = sqlite3.Row
+        return connection.execute(
             """
             SELECT timestamp, grade, confidence, flags,
                    curvature_ratio, curvature_category, curvature_straightness,
@@ -78,53 +78,53 @@ def _fetch_rows(db_path: Path) -> list[sqlite3.Row]:
         ).fetchall()
 
 
-def compute_analytics(store: Any, days: int = 7) -> dict[str, Any]:
+def computeAnalytics(store: Any, days: int = 7) -> dict[str, Any]:
     """Aggregate the stored grading records into dashboard analytics."""
     days = max(0, min(int(days), 3650))
-    now = datetime.now(timezone.utc)
+    currentTime = datetime.now(timezone.utc)
 
     if days > 0:
-        start_date = now.date() - timedelta(days=days - 1)
-        cutoff = datetime.combine(start_date, time.min, tzinfo=timezone.utc)
+        startDate = currentTime.date() - timedelta(days=days - 1)
+        cutoff = datetime.combine(startDate, time.min, tzinfo=timezone.utc)
     else:
-        start_date = None
+        startDate = None
         cutoff = None
 
     records: list[tuple[datetime, sqlite3.Row]] = []
-    for row in _fetch_rows(Path(store.path)):
-        timestamp = _parse_timestamp(row["timestamp"])
+    for recordRow in _fetchRecordRows(Path(store.path)):
+        timestamp = _parseTimestamp(recordRow["timestamp"])
         if timestamp is None:
             continue
         if cutoff is not None and timestamp < cutoff:
             continue
-        records.append((timestamp, row))
+        records.append((timestamp, recordRow))
 
     total = len(records)
 
-    grade_counts = {key: 0 for key in GRADE_KEYS}
-    for _, row in records:
-        grade = str(row["grade"] or "").upper()
-        if grade in grade_counts:
-            grade_counts[grade] += 1
+    gradeCounts = {key: 0 for key in GRADE_KEYS}
+    for _, recordRow in records:
+        grade = str(recordRow["grade"] or "").upper()
+        if grade in gradeCounts:
+            gradeCounts[grade] += 1
 
-    low_confidence = 0
+    lowConfidence = 0
     incomplete = 0
-    with_pick = 0
-    defect_records = 0
-    for _, row in records:
-        flags = _flags(row["flags"])
+    withPick = 0
+    defectRecords = 0
+    for _, recordRow in records:
+        flags = _parseFlags(recordRow["flags"])
         if "low_confidence" in flags:
-            low_confidence += 1
+            lowConfidence += 1
         if "incomplete_analysis" in flags:
             incomplete += 1
-        if row["pick_x"] is not None:
-            with_pick += 1
-        if row["defect_rot_pct"] > 0 or row["defect_scar_pct"] > 0:
-            defect_records += 1
+        if recordRow["pick_x"] is not None:
+            withPick += 1
+        if recordRow["defect_rot_pct"] > 0 or recordRow["defect_scar_pct"] > 0:
+            defectRecords += 1
 
-    if days > 0 and start_date is not None:
+    if days > 0 and startDate is not None:
         dates = [
-            start_date + timedelta(days=offset) for offset in range(days)
+            startDate + timedelta(days=offset) for offset in range(days)
         ]
     else:
         dates = sorted({timestamp.date() for timestamp, _ in records})
@@ -133,22 +133,22 @@ def compute_analytics(store: Any, days: int = 7) -> dict[str, Any]:
         date.isoformat(): {"total": 0, "A": 0, "B": 0, "C": 0, "confidence": 0.0}
         for date in dates
     }
-    for timestamp, row in records:
+    for timestamp, recordRow in records:
         key = timestamp.date().isoformat()
         entry = timeline.get(key)
         if entry is None:
             continue
         entry["total"] += 1
-        grade = str(row["grade"] or "").upper()
+        grade = str(recordRow["grade"] or "").upper()
         if grade in GRADE_KEYS:
             entry[grade] += 1
-        entry["confidence"] += float(row["confidence"] or 0.0)
+        entry["confidence"] += float(recordRow["confidence"] or 0.0)
 
-    timeline_points = []
+    timelinePoints = []
     for key in sorted(timeline):
         entry = timeline[key]
         count = int(entry["total"])
-        timeline_points.append(
+        timelinePoints.append(
             {
                 "date": key,
                 "total": count,
@@ -165,21 +165,21 @@ def compute_analytics(store: Any, days: int = 7) -> dict[str, Any]:
         {"bucket": f"{index * 10}-{index * 10 + 10}%", "count": 0}
         for index in range(10)
     ]
-    for _, row in records:
-        confidence = max(0.0, min(0.999999, float(row["confidence"] or 0.0)))
+    for _, recordRow in records:
+        confidence = max(0.0, min(0.999999, float(recordRow["confidence"] or 0.0)))
         histogram[min(int(confidence * 10), 9)]["count"] += 1
 
     return {
         "rangeDays": days,
-        "generatedAt": now.isoformat(),
+        "generatedAt": currentTime.isoformat(),
         "totals": {
             "records": total,
-            "gradeCounts": grade_counts,
+            "gradeCounts": gradeCounts,
             "averageConfidence": _average(records, "confidence", 4),
-            "lowConfidence": low_confidence,
+            "lowConfidence": lowConfidence,
             "incomplete": incomplete,
-            "withPick": with_pick,
-            "defects": defect_records,
+            "withPick": withPick,
+            "defects": defectRecords,
         },
         "averages": {
             "confidence": _average(records, "confidence", 4),
@@ -192,10 +192,10 @@ def compute_analytics(store: Any, days: int = 7) -> dict[str, Any]:
             "scarPct": _average(records, "defect_scar_pct"),
         },
         "distributions": {
-            "curvature": _counts(records, "curvature_category", CURVATURE_KEYS),
-            "colour": _counts(records, "colour_grade", COLOUR_KEYS),
-            "defects": _counts(records, "defect_category", DEFECT_KEYS),
+            "curvature": _countCategories(records, "curvature_category", CURVATURE_KEYS),
+            "colour": _countCategories(records, "colour_grade", COLOUR_KEYS),
+            "defects": _countCategories(records, "defect_category", DEFECT_KEYS),
         },
-        "timeline": timeline_points,
+        "timeline": timelinePoints,
         "confidenceHistogram": histogram,
     }

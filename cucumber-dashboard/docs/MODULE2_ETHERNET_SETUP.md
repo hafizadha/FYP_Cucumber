@@ -108,10 +108,10 @@ ros2 pkg executables cucumber_telemetry     # -> dashboard_bridge
 
 Build the frontend on the robot and install the Python dashboard dependencies
 using the [dashboard startup instructions](../README.md). Then launch the demo
-from the ROS workspace:
+from the ROS workspace to start the physical arm and sorting controller.
 
 ```bash
-./run_demo.sh with_arm:=false with_sort:=false
+./run_demo.sh
 ```
 
 On the laptop, open `http://192.168.50.10:8000/`. FastAPI serves the dashboard

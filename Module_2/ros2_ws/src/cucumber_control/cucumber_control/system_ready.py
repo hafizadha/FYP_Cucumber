@@ -58,7 +58,7 @@ ARM_JOINTS = {
 DEFAULT_READY_TOPIC = "/cucumber/system_ready"
 
 
-def _latched_qos() -> QoSProfile:
+def _latchedQos() -> QoSProfile:
     """Transient-local, reliable, depth-1 (a single retained 'true')."""
     return QoSProfile(
         depth=1,
@@ -102,88 +102,88 @@ class SystemReady(Node):
         self.declare_parameter("tf_target_frame", "base_link")
         self.declare_parameter("tf_source_frame", "camera_color_optical_frame")
 
-        self._ready_topic = str(self.get_parameter("ready_topic").value)
+        self._readyTopic = str(self.get_parameter("ready_topic").value)
         self._timeout = float(self.get_parameter("timeout_s").value)
         self._period = float(self.get_parameter("poll_period_s").value)
         self._progress = float(self.get_parameter("progress_every_s").value)
 
-        self._require_arm = bool(self.get_parameter("require_arm").value)
-        self._require_camera = bool(self.get_parameter("require_camera").value)
-        self._require_seg = bool(self.get_parameter("require_seg").value)
-        self._require_depth = bool(self.get_parameter("require_depth").value)
-        self._require_analysis = bool(self.get_parameter("require_analysis").value)
-        self._require_tf = bool(self.get_parameter("require_tf").value)
+        self._requireArm = bool(self.get_parameter("require_arm").value)
+        self._requireCamera = bool(self.get_parameter("require_camera").value)
+        self._requireSeg = bool(self.get_parameter("require_seg").value)
+        self._requireDepth = bool(self.get_parameter("require_depth").value)
+        self._requireAnalysis = bool(self.get_parameter("require_analysis").value)
+        self._requireTf = bool(self.get_parameter("require_tf").value)
 
-        self._move_action = str(self.get_parameter("move_action").value)
-        self._arm_action = str(self.get_parameter("arm_controller_action").value)
-        self._gripper_action = str(
+        self._moveAction = str(self.get_parameter("move_action").value)
+        self._armAction = str(self.get_parameter("arm_controller_action").value)
+        self._gripperAction = str(
             self.get_parameter("gripper_controller_action").value
         )
-        self._joint_states_topic = str(
+        self._jointStatesTopic = str(
             self.get_parameter("joint_states_topic").value
         )
-        self._color_topic = str(self.get_parameter("color_topic").value)
-        self._depth_topic = str(self.get_parameter("depth_topic").value)
-        self._color_info_topic = str(self.get_parameter("color_info_topic").value)
-        self._tf_target = str(self.get_parameter("tf_target_frame").value)
-        self._tf_source = str(self.get_parameter("tf_source_frame").value)
+        self._colorTopic = str(self.get_parameter("color_topic").value)
+        self._depthTopic = str(self.get_parameter("depth_topic").value)
+        self._colorInfoTopic = str(self.get_parameter("color_info_topic").value)
+        self._tfTarget = str(self.get_parameter("tf_target_frame").value)
+        self._tfSource = str(self.get_parameter("tf_source_frame").value)
 
         self._start = time.monotonic()
-        self._last_progress = 0.0
+        self._lastProgress = 0.0
         self._ready = False
-        self._warned_timeout = False
+        self._warnedTimeout = False
 
         # Liveness probes
-        self._move = ActionClient(self, MoveGroup, self._move_action)
-        self._arm = ActionClient(self, FollowJointTrajectory, self._arm_action)
+        self._move = ActionClient(self, MoveGroup, self._moveAction)
+        self._arm = ActionClient(self, FollowJointTrajectory, self._armAction)
         self._gripper = ActionClient(
-            self, FollowJointTrajectory, self._gripper_action
+            self, FollowJointTrajectory, self._gripperAction
         )
 
-        self._joints_seen = False
-        self._js_sub = self.create_subscription(
-            JointState, self._joint_states_topic, self._on_joints, 10
+        self._jointsSeen = False
+        self._jointStateSubscription = self.create_subscription(
+            JointState, self._jointStatesTopic, self._onJoints, 10
         )
-        self._color_seen = False
-        self._color_sub = self.create_subscription(
-            Image, self._color_topic, self._on_color, qos_profile_sensor_data
+        self._colorSeen = False
+        self._colorSub = self.create_subscription(
+            Image, self._colorTopic, self._onColor, qos_profile_sensor_data
         )
 
-        self._tf_buffer = None
-        if self._require_tf:
+        self._tfBuffer = None
+        if self._requireTf:
             try:
                 import tf2_ros
 
-                self._tf_buffer = tf2_ros.Buffer()
-                self._tf_listener = tf2_ros.TransformListener(
-                    self._tf_buffer, self
+                self._tfBuffer = tf2_ros.Buffer()
+                self._tfListener = tf2_ros.TransformListener(
+                    self._tfBuffer, self
                 )
-            except Exception as exc:  # noqa: BLE001
-                self.get_logger().warn(f"tf2_ros unavailable ({exc}); TF check off")
-                self._require_tf = False
+            except Exception as error:  # noqa: BLE001
+                self.get_logger().warn(f"tf2_ros unavailable ({error}); TF check off")
+                self._requireTf = False
 
-        self._pub = self.create_publisher(Bool, self._ready_topic, _latched_qos())
+        self._publisher = self.create_publisher(Bool, self._readyTopic, _latchedQos())
         self._timer = self.create_timer(self._period, self._tick)
         self.get_logger().info(
             f"system_ready: waiting (timeout {self._timeout:.0f}s); "
-            f"publishing READY on {self._ready_topic}"
+            f"publishing READY on {self._readyTopic}"
         )
 
     # Probes
-    def _on_joints(self, msg: JointState) -> None:
-        if ARM_JOINTS.issubset(set(msg.name)):
-            self._joints_seen = True
+    def _onJoints(self, message: JointState) -> None:
+        if ARM_JOINTS.issubset(set(message.name)):
+            self._jointsSeen = True
 
-    def _on_color(self, _msg: Image) -> None:
-        self._color_seen = True
+    def _onColor(self, _message: Image) -> None:
+        self._colorSeen = True
 
-    def _tf_ok(self) -> bool:
-        if self._tf_buffer is None:
+    def _tfOk(self) -> bool:
+        if self._tfBuffer is None:
             return True
         try:
-            return self._tf_buffer.can_transform(
-                self._tf_target,
-                self._tf_source,
+            return self._tfBuffer.can_transform(
+                self._tfTarget,
+                self._tfSource,
                 rclpy.time.Time(),
                 timeout=rclpy.duration.Duration(seconds=0.0),
             )
@@ -192,39 +192,39 @@ class SystemReady(Node):
 
     def _evaluate(self) -> list[str]:
         missing: list[str] = []
-        if self._require_arm:
+        if self._requireArm:
             if not self._move.server_is_ready():
                 missing.append("move_group /move_action")
             if not self._arm.server_is_ready():
                 missing.append("arm_group_controller")
             if not self._gripper.server_is_ready():
                 missing.append("gripper_group_controller")
-            if not self._joints_seen:
+            if not self._jointsSeen:
                 missing.append("joint_states")
 
-        if self._require_camera:
-            if self.count_publishers(self._color_topic) == 0:
-                missing.append(self._color_topic)
-            if self.count_publishers(self._depth_topic) == 0:
-                missing.append(self._depth_topic)
-            if self.count_publishers(self._color_info_topic) == 0:
-                missing.append(self._color_info_topic)
-            if not self._color_seen:
+        if self._requireCamera:
+            if self.count_publishers(self._colorTopic) == 0:
+                missing.append(self._colorTopic)
+            if self.count_publishers(self._depthTopic) == 0:
+                missing.append(self._depthTopic)
+            if self.count_publishers(self._colorInfoTopic) == 0:
+                missing.append(self._colorInfoTopic)
+            if not self._colorSeen:
                 missing.append("colour frame")
 
-        if self._require_seg and self.count_publishers("/cucumber/vis_frame") == 0:
+        if self._requireSeg and self.count_publishers("/cucumber/vis_frame") == 0:
             missing.append("cucumber_seg_node")
-        if self._require_depth and self.count_publishers(
+        if self._requireDepth and self.count_publishers(
             "/cucumber/depth_result"
         ) == 0:
             missing.append("cucumber_depth_node")
-        if self._require_analysis and self.count_publishers(
+        if self._requireAnalysis and self.count_publishers(
             "/cucumber/grade_result"
         ) == 0:
             missing.append("cucumber_analysis_node")
 
-        if self._require_tf and not self._tf_ok():
-            missing.append(f"TF {self._tf_source}->{self._tf_target}")
+        if self._requireTf and not self._tfOk():
+            missing.append(f"TF {self._tfSource}->{self._tfTarget}")
 
         return missing
 
@@ -237,20 +237,20 @@ class SystemReady(Node):
                 self.get_logger().info(
                     "SYSTEM READY — %s" % self._summary()
                 )
-            self._pub.publish(Bool(data=True))
+            self._publisher.publish(Bool(data=True))
             return
 
         if not self._ready:
             now = time.monotonic()
-            if now - self._last_progress >= self._progress:
-                self._last_progress = now
+            if now - self._lastProgress >= self._progress:
+                self._lastProgress = now
                 elapsed = now - self._start
                 self.get_logger().info(
                     f"system_ready: waiting [{elapsed:4.0f}s] missing: "
                     + ", ".join(missing)
                 )
-            if now - self._start >= self._timeout and not self._warned_timeout:
-                self._warned_timeout = True
+            if now - self._start >= self._timeout and not self._warnedTimeout:
+                self._warnedTimeout = True
                 self.get_logger().error(
                     f"system_ready: not ready after {self._timeout:.0f}s; "
                     "missing: " + ", ".join(missing)
@@ -258,19 +258,19 @@ class SystemReady(Node):
 
     def _summary(self) -> str:
         parts = []
-        if self._require_arm:
+        if self._requireArm:
             parts += ["move_group", "arm JTC", "gripper JTC", "joint_states"]
-        if self._require_camera:
+        if self._requireCamera:
             parts += ["camera"]
-        if self._require_seg:
+        if self._requireSeg:
             parts.append("seg")
-        if self._require_depth:
+        if self._requireDepth:
             parts.append("depth")
-        if self._require_analysis:
+        if self._requireAnalysis:
             parts.append("analysis")
-        if self._require_tf:
+        if self._requireTf:
             parts.append("tf")
-        return " ".join(f"{p}\u2713" for p in parts) if parts else "(nothing required)"
+        return " ".join(f"{subsystem}\u2713" for subsystem in parts) if parts else "(nothing required)"
 
 
 class _Waiter(Node):
@@ -283,21 +283,21 @@ class _Waiter(Node):
         self._topic = str(self.get_parameter("ready_topic").value)
         self._timeout = float(self.get_parameter("timeout_s").value)
         self._ready = False
-        self._sub = self.create_subscription(
-            Bool, self._topic, self._on_ready, _latched_qos()
+        self._subscription = self.create_subscription(
+            Bool, self._topic, self._onReady, _latchedQos()
         )
 
-    def _on_ready(self, msg: Bool) -> None:
-        if msg.data:
+    def _onReady(self, message: Bool) -> None:
+        if message.data:
             self._ready = True
 
 
-def _run_waiter() -> int:
+def _runWaiter() -> int:
     node = _Waiter()
     timeout = node._timeout
     stop = threading.Event()
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(sig, lambda *_: stop.set())
+    for signalNumber in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signalNumber, lambda *_: stop.set())
 
     deadline = time.monotonic() + timeout
     try:
@@ -319,15 +319,15 @@ def _run_waiter() -> int:
 def main() -> None:
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     if "--wait-only" in sys.argv:
-        rc = _run_waiter()
+        exitCode = _runWaiter()
         if rclpy.ok():
             rclpy.shutdown()
-        sys.exit(rc)
+        sys.exit(exitCode)
 
     node = SystemReady()
     stop = threading.Event()
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(sig, lambda *_: stop.set())
+    for signalNumber in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signalNumber, lambda *_: stop.set())
     try:
         while rclpy.ok() and not stop.is_set():
             rclpy.spin_once(node, timeout_sec=0.1)

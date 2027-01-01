@@ -15,8 +15,8 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from .analytics import compute_analytics
-from .config import REPO_ROOT, Settings, load_settings
+from .analytics import computeAnalytics
+from .config import REPO_ROOT, Settings, loadSettings
 from .db import RecordStore
 from .defaults import DEFAULT_THRESHOLDS
 from .inference import (
@@ -35,180 +35,180 @@ def create_app(
     *,
     store: RecordStore | None = None,
     telemetry=None,
-    cors_origins: list[str] | None = None,
+    corsOrigins: list[str] | None = None,
 ) -> FastAPI:
-    settings = settings or load_settings()
-    store = store if store is not None else RecordStore(settings.db_path)
-    sync = None if telemetry is not None else RobotSync(settings, store)
-    inferencer = CucumberInferencer(settings.fyp_root)
+    settings = settings or loadSettings()
+    store = store if store is not None else RecordStore(settings.databasePath)
+    robotSync = None if telemetry is not None else RobotSync(settings, store)
+    inferencer = CucumberInferencer(settings.projectRoot)
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI):
-        if sync is not None:
-            sync.start()
+    async def lifespan(application: FastAPI):
+        if robotSync is not None:
+            robotSync.start()
         try:
             yield
         finally:
-            if sync is not None:
-                sync.stop()
+            if robotSync is not None:
+                robotSync.stop()
 
-    app = FastAPI(title="cucumber dashboard", lifespan=lifespan)
-    app.add_middleware(
+    application = FastAPI(title="cucumber dashboard", lifespan=lifespan)
+    application.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"] if cors_origins is None else cors_origins,
+        allow_origins=["*"] if corsOrigins is None else corsOrigins,
         allow_methods=["*"],
         allow_headers=["*"],
     )
 
-    def media_base(request: Request) -> str:
-        return settings.public_base_url or str(request.base_url).rstrip("/")
+    def mediaBase(request: Request) -> str:
+        return settings.publicBaseUrl or str(request.base_url).rstrip("/")
 
-    @app.get("/health")
+    @application.get("/health")
     def health(request: Request, include_records: bool = True) -> dict:
-        live = {"robotConnected": False, "armStatus": "IDLE", "frame": None, "latestGradeId": None}
+        liveStatus = {"robotConnected": False, "armStatus": "IDLE", "frame": None, "latestGradeId": None}
         if telemetry is not None:
-            live.update(telemetry.live_state(media_base(request)))
-            live["robotConnected"] = True
-        elif sync.client.configured:
+            liveStatus.update(telemetry.live_state(mediaBase(request)))
+            liveStatus["robotConnected"] = True
+        elif robotSync.client.configured:
             try:
-                live.update(sync.live_state())
-                live["robotConnected"] = True
+                liveStatus.update(robotSync.liveState())
+                liveStatus["robotConnected"] = True
             except (OSError, ValueError, KeyError):
                 pass
         status = {
-            **live,
+            **liveStatus,
             "ok": True,
-            "robot": settings.robot_api_base_url or None,
+            "robot": settings.robotApiBaseUrl or None,
             "inference": inferencer.available(),
         }
         if include_records:
             status["records"] = store.count()
         return status
 
-    @app.get("/records")
+    @application.get("/records")
     def list_records(request: Request) -> list:
-        return store.list_records(settings.history_max, media_base(request))
+        return store.listRecords(settings.historyLimit, mediaBase(request))
 
-    @app.get("/records/{record_id}")
+    @application.get("/records/{record_id}")
     def get_record(record_id: str, request: Request):
-        record = store.get_record(record_id, media_base(request))
+        record = store.getRecord(record_id, mediaBase(request))
         if record is None:
             return Response(status_code=404)
         return record
 
-    @app.get("/analytics")
+    @application.get("/analytics")
     def analytics(days: int = 7) -> dict:
-        return compute_analytics(store, days)
+        return computeAnalytics(store, days)
 
-    @app.delete("/records/{record_id}")
+    @application.delete("/records/{record_id}")
     def delete_record(record_id: str) -> dict:
-        if not store.delete_record(record_id):
+        if not store.deleteRecord(record_id):
             raise HTTPException(status_code=404, detail="Record not found.")
         return {"ok": True, "id": record_id}
 
-    @app.get("/settings/thresholds")
+    @application.get("/settings/thresholds")
     def get_thresholds() -> dict:
         if telemetry is not None:
             return telemetry.get_thresholds()
-        if sync.client.configured:
+        if robotSync.client.configured:
             try:
-                return sync.client.get_json("/settings/thresholds")
-            except Exception as exc:
+                return robotSync.client.getJson("/settings/thresholds")
+            except Exception as error:
                 raise HTTPException(
-                    status_code=502, detail=f"Robot settings unavailable: {exc}"
-                ) from exc
+                    status_code=502, detail=f"Robot settings unavailable: {error}"
+                ) from error
         return DEFAULT_THRESHOLDS
 
-    @app.put("/settings/thresholds")
+    @application.put("/settings/thresholds")
     def put_thresholds(payload: dict) -> dict:
         if telemetry is not None:
             try:
                 telemetry.set_thresholds(payload)
-            except Exception as exc:
+            except Exception as error:
                 logger.exception("Failed to save robot thresholds")
-                raise HTTPException(status_code=500, detail="Could not save thresholds.") from exc
+                raise HTTPException(status_code=500, detail="Could not save thresholds.") from error
             return {"ok": True}
-        if sync.client.configured:
+        if robotSync.client.configured:
             try:
-                sync.client.put_json("/settings/thresholds", payload)
-            except Exception as exc:
+                robotSync.client.putJson("/settings/thresholds", payload)
+            except Exception as error:
                 raise HTTPException(
-                    status_code=502, detail=f"Robot settings unavailable: {exc}"
-                ) from exc
+                    status_code=502, detail=f"Robot settings unavailable: {error}"
+                ) from error
             return {"ok": True}
         return {
             "ok": False,
             "detail": "Robot is not configured; settings were not persisted.",
         }
 
-    @app.post("/infer")
+    @application.post("/infer")
     async def infer(request: Request, image: UploadFile = File(...)):
-        data = await image.read()
-        if not data:
+        imageBytes = await image.read()
+        if not imageBytes:
             raise HTTPException(status_code=400, detail="The uploaded image is empty.")
-        if len(data) > settings.max_upload_mb * 1024 * 1024:
+        if len(imageBytes) > settings.maxUploadMegabytes * 1024 * 1024:
             raise HTTPException(
                 status_code=413,
-                detail=f"Image exceeds the {settings.max_upload_mb} MB upload limit.",
+                detail=f"Image exceeds the {settings.maxUploadMegabytes} MB upload limit.",
             )
         try:
-            results = await run_in_threadpool(inferencer.infer, data)
-        except NoCucumberDetected as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except InferenceUnavailable as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
-        except InferenceError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except Exception as exc:
+            results = await run_in_threadpool(inferencer.infer, imageBytes)
+        except NoCucumberDetected as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except InferenceUnavailable as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+        except InferenceError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        except Exception as error:
             logger.exception("inference failed")
             raise HTTPException(
-                status_code=500, detail=f"Inference failed: {exc}"
-            ) from exc
+                status_code=500, detail=f"Inference failed: {error}"
+            ) from error
 
         records: list[dict] = []
         for record, images in results:
-            store.upsert_record(record, images)
-            local = store.get_record(record["id"], media_base(request))
-            if local is not None:
-                records.append(local)
+            store.upsertRecord(record, images)
+            savedRecord = store.getRecord(record["id"], mediaBase(request))
+            if savedRecord is not None:
+                records.append(savedRecord)
         if not records:
             raise HTTPException(
                 status_code=500, detail="Inference produced no records."
             )
         return records
 
-    @app.get("/media/live.jpg")
+    @application.get("/media/live.jpg")
     def live_frame():
         if telemetry is not None:
-            data, mime_type = telemetry.live_jpeg(), "image/jpeg"
-            if data is None:
+            imageBytes, mimeType = telemetry.live_jpeg(), "image/jpeg"
+            if imageBytes is None:
                 return Response(status_code=503)
         else:
-            if not sync.client.configured:
+            if not robotSync.client.configured:
                 return Response(status_code=503)
             try:
-                data, mime_type = sync.client.get_bytes("/media/live.jpg", timeout=2.0)
+                imageBytes, mimeType = robotSync.client.getBytes("/media/live.jpg", timeout=2.0)
             except OSError:
                 return Response(status_code=503)
         return Response(
-            content=data,
-            media_type=mime_type or "image/jpeg",
+            content=imageBytes,
+            media_type=mimeType or "image/jpeg",
             headers={"Cache-Control": "no-store"},
         )
 
-    @app.get("/media/records/{record_id}/{kind}")
+    @application.get("/media/records/{record_id}/{kind}")
     def record_image(record_id: str, kind: str):
-        image = store.get_image(record_id, kind)
+        image = store.getImage(record_id, kind)
         if image is None:
             return Response(status_code=404)
-        data, mime_type = image
+        imageBytes, mimeType = image
         return Response(
-            content=data,
-            media_type=mime_type,
+            content=imageBytes,
+            media_type=mimeType,
             headers={"Cache-Control": "public, max-age=31536000, immutable"},
         )
 
-    dist = REPO_ROOT / "dist"
-    if dist.is_dir():
-        app.mount("/", StaticFiles(directory=str(dist), html=True), name="ui")
-    return app
+    frontendDirectory = REPO_ROOT / "dist"
+    if frontendDirectory.is_dir():
+        application.mount("/", StaticFiles(directory=str(frontendDirectory), html=True), name="ui")
+    return application

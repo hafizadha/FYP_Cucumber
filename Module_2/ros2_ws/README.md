@@ -102,21 +102,25 @@ The equivalent standalone launch command is `ros2 launch cucumber_control sort_c
 | Headless CocoaBot MoveIt and arm controllers | `ros2 launch cucumber_bringup cocoabot_arm.launch.py` |
 | Readiness-gated serial driver and physical servo bridge | `ros2 launch cucumber_bringup hardware.launch.py` |
 | Sort controller, with the rest of the stack already running | `ros2 launch cucumber_control sort_controller.launch.py` |
-| Camera, perception, readiness, and dashboard, with the arm disabled | `ros2 launch cucumber_bringup demo.launch.py with_arm:=false with_sort:=false` |
+| Physical sorting demo with camera, arm, and dashboard | `./run_demo.sh` |
 
-For the **full physical robot demo**, source the external Orbbec and CocoaBot workspaces, confirm the arm's travel area is clear, and use the wrapper so shutdown returns the arm to its rest pose before stopping MoveIt:
+Source the Orbbec and CocoaBot workspaces, then use the wrapper to start the
+physical sorting demo. The wrapper also accepts the existing `ORBBEC_WS` and
+`COCOABOT_WS` workspace paths.
 
 ```bash
-./run_demo.sh with_arm:=true with_sort:=true hardware:=true
+./run_demo.sh
+./run_demo.sh sort_scan_pose:=detect
 ```
 
-Leave out `hardware:=true` to run with mock arm controllers. To start your own sort controller alongside `demo.launch.py`, pass `run_demo_controller:=false` to `demo.launch.py` so it does not start a second controller. That launch argument keeps its original name.
-
-Use `--show-args` to list launch options without starting any nodes:
+The only demo option is `sort_scan_pose`, which defaults to `scanning`.
+The arm starts at `scanning` with the gripper partially open. It holds the
+selected scan pose during sorting. On shutdown, the wrapper gives the
+controller time to close the gripper and return to `rest` before stopping
+MoveIt and the servo bridge. Camera depth is registered to colour.
 
 ```bash
-ros2 launch cucumber_bringup demo.launch.py --show-args
-ros2 launch cucumber_control sort_controller.launch.py --show-args
+./run_demo.sh --help
 ```
 
 ## Check what is running
